@@ -1,0 +1,181 @@
+// Boot, access screens and hash router.
+import { store, isDemo } from "./store.js";
+import { $, $$, esc, toast, destroyCharts, setupChartDefaults } from "./util.js";
+import { renderHome, renderSessions, renderPlayers, renderPlayer, renderStats } from "./views.js";
+import { renderSession, createSession } from "./session.js";
+import { renderAdmin } from "./admin.js";
+
+const view = $("#view");
+
+const routes = [
+  [/^#?\/?$/, "home", (r) => renderHome(view, r)],
+  [/^#\/sessions$/, "sessions", (r) => renderSessions(view, r)],
+  [/^#\/session\/(.+)$/, "sessions", (r, id) => renderSession(view, r, id)],
+  [/^#\/players$/, "players", (r) => renderPlayers(view, r)],
+  [/^#\/player\/(.+)$/, "players", (r, id) => renderPlayer(view, r, id)],
+  [/^#\/stats$/, "stats", (r) => renderStats(view, r)],
+  [/^#\/admin$/, "admin", () => renderAdmin(view)],
+];
+
+let lastHash = null;
+let creating = false; // saving the new session re-renders; never create twice
+function render() {
+  const hash = location.hash || "#/";
+  if (hash === "#/session/new") {
+    if (!store.isAdmin) { location.hash = "#/sessions"; return; }
+    if (creating) return;
+    creating = true;
+    createSession()
+      .then((id) => location.replace(`#/session/${id}`))
+      .catch((e) => { console.error(e); toast("שגיאה ביצירת סשן", true); location.replace("#/sessions"); })
+      .finally(() => (creating = false));
+    return;
+  }
+  const scrollY = hash === lastHash ? window.scrollY : 0;
+  destroyCharts();
+  for (const [re, tab, fn] of routes) {
+    const m = hash.match(re);
+    if (!m) continue;
+    $$("#tabs a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
+    fn(render, ...m.slice(1).map(decodeURIComponent));
+    lastHash = hash;
+    window.scrollTo(0, scrollY);
+    return;
+  }
+  location.hash = "#/";
+}
+
+// Re-render on data change, but never while the user is typing in a field.
+let pending = false;
+function onData() {
+  if (document.querySelector(".modal-backdrop")) { pending = true; return; }
+  const a = document.activeElement;
+  if (a && view.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && a.type !== "checkbox" && a.type !== "file") {
+    pending = true; return;
+  }
+  render();
+}
+const flushPending = () => setTimeout(() => {
+  if (pending && !view.contains(document.activeElement) && !document.querySelector(".modal-backdrop")) { pending = false; render(); }
+}, 0);
+view.addEventListener("focusout", flushPending);
+document.addEventListener("click", flushPending);
+document.addEventListener("modal-closed", flushPending);
+
+const STATUS_TXT = { pending: "● שומר…", saving: "● שומר…", error: "⚠ השמירה נכשלה", idle: "✓ נשמר" };
+window.addEventListener("save-status", (e) => {
+  const el = $("#save-status");
+  if (!el) return;
+  el.textContent = STATUS_TXT[e.detail];
+  el.className = "save-status " + e.detail;
+});
+
+function showShell() {
+  $("#topbar").hidden = false;
+  $("#demo-banner").hidden = !isDemo();
+  document.body.classList.toggle("is-admin", store.isAdmin);
+  $("#user").innerHTML = store.isAdmin
+    ? `<span id="save-status" class="save-status"></span><span class="tag gold">מנהל</span>`
+    : `<button class="btn sm ghost" id="admin-login" title="כניסת מנהל">🔑</button>
+       <button class="btn sm ghost" id="forget" title="יציאה">יציאה</button>`;
+  $("#admin-login")?.addEventListener("click", adminLoginDialog);
+  $("#forget")?.addEventListener("click", () => { if (confirm("לצאת? תצטרך להקליד שוב את סיסמת הקבוצה.")) store.forgetPassword(); });
+}
+
+/* ------------------------------------------------------------- screens */
+const shell = (inner) => {
+  $("#topbar").hidden = true;
+  view.innerHTML = `<div class="login-wrap"><div class="card login"><div class="chip-logo">♠</div>${inner}</div></div>`;
+};
+
+function renderUnlock(onDone) {
+  shell(`
+    <h1>פוקר יניב</h1>
+    <p class="muted">הקלידו את סיסמת הקבוצה (פעם אחת בכל מכשיר)</p>
+    <form id="f-pass">
+      <input type="password" id="pass" required autocomplete="current-password" placeholder="סיסמת הקבוצה">
+      <button class="btn primary">כניסה</button>
+    </form>
+    <p class="small neg" id="msg"></p>`);
+  $("#pass").focus();
+  $("#f-pass").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#msg").textContent = "בודק…";
+    try { await store.unlock($("#pass").value); onDone(); }
+    catch (err) { $("#msg").textContent = err.message === "bad-password" ? "סיסמה שגויה" : "שגיאה: " + err.message; }
+  });
+}
+
+function renderSetup(onDone) {
+  shell(`
+    <h1>הגדרה ראשונית</h1>
+    <p class="muted small">עוד אין נתונים בריפו. המנהל מגדיר פעם אחת: מפתח גיטהאב, סיסמת קבוצה, ואת קובץ הנתונים מהאקסל.</p>
+    <form id="f-setup">
+      <label class="field">מפתח מנהל (GitHub token)
+        <input type="password" id="token" required dir="ltr" placeholder="github_pat_…"></label>
+      <label class="field">סיסמת קבוצה (תשלחו לחברים)
+        <input type="text" id="gpass" required minlength="6"></label>
+      <label class="field">נתונים מהאקסל (seed.json, לא חובה)
+        <input type="file" id="seed" accept=".json"></label>
+      <button class="btn primary">יצירה</button>
+    </form>
+    <p class="small" id="msg"></p>`);
+  $("#f-setup").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#msg").textContent = "יוצר…";
+    try {
+      const f = $("#seed").files[0];
+      const seed = f ? JSON.parse(await f.text()) : null;
+      await store.setup($("#token").value.trim(), $("#gpass").value.trim(), seed);
+      onDone();
+    } catch (err) { $("#msg").textContent = "שגיאה: " + err.message; }
+  });
+}
+
+function adminLoginDialog() {
+  const wrap = document.createElement("div");
+  wrap.className = "modal-backdrop";
+  wrap.innerHTML = `
+    <div class="modal card login" style="text-align:right">
+      <h2>כניסת מנהל</h2>
+      <p class="muted small">הדבק את מפתח הגיטהאב (נשמר רק במכשיר הזה).</p>
+      <form id="f-admin" class="stack">
+        <input type="password" id="atoken" required dir="ltr" placeholder="github_pat_…" style="width:100%">
+        <div class="row"><button class="btn primary">כניסה</button><button type="button" class="btn ghost" id="acancel">ביטול</button></div>
+      </form>
+      <p class="small neg" id="amsg"></p>
+    </div>`;
+  document.body.appendChild(wrap);
+  $("#atoken", wrap).focus();
+  $("#acancel", wrap).addEventListener("click", () => wrap.remove());
+  $("#f-admin", wrap).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("#amsg", wrap).textContent = "בודק…";
+    try { await store.adminLogin($("#atoken", wrap).value.trim()); wrap.remove(); showShell(); render(); toast("מצב מנהל פעיל"); }
+    catch (err) { $("#amsg", wrap).textContent = err.message; }
+  });
+}
+
+/* -------------------------------------------------------------- boot */
+function start() {
+  showShell();
+  store.onChange(onData);
+  window.addEventListener("hashchange", render);
+  render();
+}
+
+async function boot() {
+  setupChartDefaults();
+  let status;
+  try { status = await store.init(); }
+  catch (e) {
+    console.error(e);
+    shell(`<h1>שגיאה בטעינה</h1><p class="muted">${esc(e.message)}</p><button class="btn" onclick="location.reload()">נסו שוב</button>`);
+    return;
+  }
+  if (status === "ok") return start();
+  if (status === "need-password") return renderUnlock(start);
+  if (status === "no-db") return renderSetup(start);
+}
+
+boot();
