@@ -52,7 +52,9 @@ h3 { font-size: 1rem; font-weight: 700; color: var(--muted); }
 body:not(.is-admin) .admin-only { display: none !important; }
 .demo-banner { background: #4a3a12; color: #ffe2a0; text-align: center; padding: .35rem; font-size: .85rem; }
 
-.view { max-width: 1200px; margin: 0 auto; padding: 1.2rem 1rem 4rem; }
+.view { max-width: 1200px; margin: 0 auto; padding: 1.2rem 1rem calc(4rem + env(safe-area-inset-bottom)); }
+/* installed app on iPhone: keep the bar below the notch */
+@media (display-mode: standalone) { .topbar { padding-top: max(.6rem, env(safe-area-inset-top)); } }
 .loading { padding: 4rem; text-align: center; color: var(--muted); }
 
 /* ---------- building blocks */
