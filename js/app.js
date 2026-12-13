@@ -88,21 +88,44 @@ const shell = (inner) => {
   view.innerHTML = `<div class="login-wrap"><div class="card login"><div class="chip-logo">♠</div>${inner}</div></div>`;
 };
 
+const looksLikeToken = (s) => /^(github_pat_|ghp_|gho_|ghs_)/.test(s.trim());
+
 function renderUnlock(onDone) {
   shell(`
     <h1>פוקר יניב</h1>
     <p class="muted">הקלידו את סיסמת הקבוצה (פעם אחת בכל מכשיר)</p>
     <form id="f-pass">
       <input type="password" id="pass" required autocomplete="current-password" placeholder="סיסמת הקבוצה">
+      <details id="admin-box">
+        <summary class="muted small" style="cursor:pointer">אני מנהל – יש לי מפתח</summary>
+        <input type="password" id="ukey" dir="ltr" placeholder="github_pat_…" style="margin-top:.5rem">
+        <p class="muted small" style="margin:.3rem 0 0">המפתח נשמר רק במכשיר הזה. סיסמת הקבוצה עדיין נדרשת.</p>
+      </details>
       <button class="btn primary">כניסה</button>
     </form>
     <p class="small neg" id="msg"></p>`);
   $("#pass").focus();
   $("#f-pass").addEventListener("submit", async (e) => {
     e.preventDefault();
-    $("#msg").textContent = "בודק…";
-    try { await store.unlock($("#pass").value); onDone(); }
-    catch (err) { $("#msg").textContent = err.message === "bad-password" ? "סיסמה שגויה" : "שגיאה: " + err.message; }
+    const msg = (t) => ($("#msg").textContent = t);
+    const pass = $("#pass").value;
+    const key = $("#ukey").value.trim();
+    if (looksLikeToken(pass)) {
+      // an admin pasted the key into the password field – move it where it belongs
+      $("#ukey").value = pass.trim();
+      $("#pass").value = "";
+      $("#admin-box").open = true;
+      $("#pass").focus();
+      return msg("זה מפתח המנהל, לא סיסמת הקבוצה. העברתי אותו לשדה המפתח – עכשיו הקלד את סיסמת הקבוצה (קיבלת אותה מהמנהל).");
+    }
+    msg("בודק…");
+    try { await store.unlock(pass); }
+    catch (err) { return msg(err.message === "bad-password" ? "סיסמת קבוצה שגויה" : "שגיאה: " + err.message); }
+    if (key) {
+      try { await store.adminLogin(key); toast("מצב מנהל פעיל"); }
+      catch (err) { toast(err.message, true); }
+    }
+    onDone();
   });
 }
 
@@ -166,6 +189,8 @@ function start() {
 
 async function boot() {
   setupChartDefaults();
+  // ask the browser to keep this site's storage (group password, admin key) and not clear it
+  navigator.storage?.persist?.().catch(() => {});
   let status;
   try { status = await store.init(); }
   catch (e) {

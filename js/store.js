@@ -18,6 +18,10 @@ export function normPhone(raw) {
   return d;
 }
 
+/** A GitHub token never looks like a short human password. */
+const looksLikePassword = (s) => !/^(github_pat_|ghp_|gho_|ghs_)/.test(String(s).trim()) && String(s).trim().length < 30
+  && !(GITHUB.apiBase.includes("127.0.0.1") || GITHUB.apiBase.includes("localhost")); // dev token is "dev"
+
 const emptyDb = () => ({ version: 2, players: [], games: [], settings: { buyIn: 50 } });
 
 /** Seed / old data → current shape (players get a type). */
@@ -161,16 +165,26 @@ class GitHubStore extends Base {
   }
 
   // ---- admin
-  async checkToken(token) {
+  /** true when the token may write to the repo; otherwise throws a clear reason. */
+  async checkToken(token, explain = false) {
+    let res;
     try {
-      const res = await fetch(`${GITHUB.apiBase}/repos/${GITHUB.repo}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }, cache: "no-store" });
-      if (!res.ok) return false;
-      const j = await res.json();
-      return !!j.permissions?.push;
-    } catch { return false; }
+      res = await fetch(`${GITHUB.apiBase}/repos/${GITHUB.repo}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" }, cache: "no-store" });
+    } catch {
+      if (explain) throw new Error("אין חיבור לאינטרנט");
+      return false;
+    }
+    let reason = null;
+    if (res.status === 401) reason = "המפתח לא תקין או שפג תוקפו. ודא שהעתקת אותו במלואו (מתחיל ב-github_pat_).";
+    else if (res.status === 404 || res.status === 403) reason = `המפתח לא משויך לריפו ${GITHUB.repo}. ביצירת המפתח צריך לבחור Only select repositories ← ${GITHUB.repo.split("/")[1]}.`;
+    else if (!res.ok) reason = `שגיאה מגיטהאב (${res.status})`;
+    else if (!(await res.json()).permissions?.push) reason = "למפתח אין הרשאת כתיבה. ביצירת המפתח: Repository permissions ← Contents ← Read and write.";
+    if (reason && explain) throw new Error(reason);
+    return !reason;
   }
   async adminLogin(token) {
-    if (!(await this.checkToken(token))) throw new Error("המפתח לא תקין או שאין לו הרשאת כתיבה לריפו");
+    if (looksLikePassword(token)) throw new Error("זה לא נראה כמו מפתח מנהל (מפתח מתחיל ב-github_pat_). סיסמת הקבוצה מוקלדת במסך הכניסה, לא כאן.");
+    await this.checkToken(token, true);
     localStorage.setItem(TOKEN_KEY, token);
     this.user = { role: "admin" };
     await this.refresh();
@@ -181,7 +195,7 @@ class GitHubStore extends Base {
 
   /** First-time setup: create the encrypted file. */
   async setup(token, password, seed) {
-    if (!(await this.checkToken(token))) throw new Error("המפתח לא תקין או שאין לו הרשאת כתיבה לריפו");
+    await this.checkToken(token, true);
     localStorage.setItem(TOKEN_KEY, token);
     this.user = { role: "admin" };
     this.keyInfo = await newKey(password);

@@ -44,7 +44,7 @@ function summaryText(g) {
   const fmt = (v) => (v > 0 ? "+" : v < 0 ? "-" : "") + "₪" + Math.abs(v).toLocaleString("he-IL");
   return [
     `♠ פוקר – סשן #${g.num} (${dateFmt(g.date)})`,
-    w.id || w.guest ? `👑 ${w.guest || playerName(w.id)}` : "",
+    w.id || w.guest ? `💪 ${w.guest || playerName(w.id)}` : "",
     "",
     ...rows.map((r) => `${r.p > 0 ? "🟢" : r.p < 0 ? "🔴" : "⚪"} ${r.name}: ${fmt(r.p)}`),
     "",
@@ -85,7 +85,7 @@ export function renderSession(root, rerender, id) {
     const p = player(pid);
     return `
     <tr class="seat-row">
-      <td><div class="row">${avatar(p, 30)}<a href="#/player/${esc(pid)}"><b>${esc(p.name)}</b></a>${p.type === "guest" ? '<span class="tag">אורח</span>' : ""}${w.id === pid ? " 👑" : ""}</div></td>
+      <td><div class="row">${avatar(p, 30)}<a href="#/player/${esc(pid)}"><b>${esc(p.name)}</b></a>${p.type === "guest" ? '<span class="tag">אורח</span>' : ""}${w.id === pid ? " 💪" : ""}</div></td>
       <td>${counter(pid, r.buyins)}</td>
       ${cash ? `<td>${r.buyins != null ? money(-(r.buyins * g.buyIn), { color: false }) : "—"}</td><td>${cashCell(pid, r)}</td>` : ""}
       <td><b>${profitCell(pid, r, profit)}</b></td>

@@ -21,7 +21,7 @@ function bindPeriod(root, rerender) {
 function winnerLabel(g) {
   const w = gameWinner(g);
   if (w.guest) return `${esc(w.guest)} <span class="tag">אורח</span>`;
-  return w.id ? `<span class="winner-crown">${esc(playerName(w.id))}</span>` : "—";
+  return w.id ? `<span class="winner-mark">${esc(playerName(w.id))}</span>` : "—";
 }
 
 function liveBanner() {
@@ -94,7 +94,7 @@ export function renderHome(root, rerender) {
         { key: "total", label: "רווח כולל", value: (r) => r.s.total, html: (r) => money(r.s.total) },
         { key: "n", label: "סשנים", value: (r) => r.s.n },
         { key: "avg", label: "ממוצע לסשן", value: (r) => r.s.avg, html: (r) => money(r.s.avg) },
-        { key: "wins", label: "נצחונות 👑", value: (r) => r.s.wins },
+        { key: "wins", label: "נצחונות 💪", value: (r) => r.s.wins },
         { key: "up", label: "% סשנים ברווח", value: (r) => r.s.upRate, html: (r) => pct(r.s.upRate) },
         { key: "last10", label: "10 אחרונים", value: (r) => r.s.last10, html: (r) => money(r.s.last10) },
         { key: "form", label: "פורמה", html: (r) => formDots(r.s.form), sortable: false },
@@ -174,7 +174,7 @@ export function renderPlayers(root, rerender) {
           <div class="row">${avatar(p)}<div><div class="name">${esc(p.name)}</div>
             <div class="muted small">${s.n} סשנים${p.active === false ? " · לא פעיל" : ""}</div></div></div>
           <div class="big">${money(s.total)}</div>
-          <div class="spread small"><span class="muted">ממוצע ${money(s.avg)}</span><span>👑 ${s.wins}</span>${formDots(s.form)}</div>
+          <div class="spread small"><span class="muted">ממוצע ${money(s.avg)}</span><span>💪 ${s.wins}</span>${formDots(s.form)}</div>
           <div class="chart-box sm" style="height:70px;margin-top:.5rem"><canvas data-spark="${p.id}"></canvas></div>
         </a>`).join("")}
     </div>
@@ -219,7 +219,7 @@ export function renderPlayer(root, rerender, pid) {
     <div class="kpis section">
       ${k("רווח כולל", money(s.total))}
       ${k("ממוצע לסשן", money(s.avg), `סטיית תקן ₪${plain(s.sd)}`)}
-      ${k("נצחונות 👑", s.wins, `${pct(s.winRate)} מהסשנים`)}
+      ${k("נצחונות 💪", s.wins, `${pct(s.winRate)} מהסשנים`)}
       ${k("סשנים ברווח", pct(s.upRate), `${s.up} ברווח · ${s.down} בהפסד · ${s.even} מאוזן`)}
       ${k("הסשן הטוב", money(s.best))}
       ${k("הסשן הגרוע", money(s.worst))}
@@ -263,7 +263,7 @@ export function renderPlayer(root, rerender, pid) {
         { key: "num", label: "#", value: (r) => r.g.num },
         { key: "profit", label: "תוצאה", value: (r) => r.profit, html: (r) => money(r.profit) },
         { key: "buyins", label: "כניסות", value: (r) => r.buyins },
-        { key: "win", label: "", html: (r) => (gameWinner(r.g).id === pid ? "👑" : ""), sortable: false },
+        { key: "win", label: "", html: (r) => (gameWinner(r.g).id === pid ? "💪" : ""), sortable: false },
       ], s.rows, { defaultSort: { key: "date", dir: -1 } })}
     </div>`;
 
@@ -327,7 +327,7 @@ export function renderStats(root, rerender) {
         { key: "total", label: "רווח", value: (r) => r.s.total, html: (r) => money(r.s.total) },
         { key: "avg", label: "ממוצע", value: (r) => r.s.avg, html: (r) => money(r.s.avg) },
         { key: "sd", label: "סטיית תקן", title: "תנודתיות – כמה התוצאות מתפזרות", value: (r) => r.s.sd, html: (r) => "₪" + plain(r.s.sd) },
-        { key: "wins", label: "👑", value: (r) => r.s.wins },
+        { key: "wins", label: "💪", value: (r) => r.s.wins },
         { key: "wr", label: "% נצחון", value: (r) => r.s.winRate, html: (r) => pct(r.s.winRate) },
         { key: "up", label: "% ברווח", value: (r) => r.s.upRate, html: (r) => pct(r.s.upRate) },
         { key: "best", label: "שיא", value: (r) => r.s.best, html: (r) => money(r.s.best) },

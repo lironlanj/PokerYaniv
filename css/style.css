@@ -151,7 +151,7 @@ tfoot td { font-weight: 700; background: var(--bg2); }
 .balance { padding: .7rem 1rem; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); }
 .balance.ok { border-color: var(--felt2); }
 .balance.bad { border-color: #8a3030; }
-.winner-crown::before { content: "👑 "; }
+.winner-mark::before { content: "💪 "; font-size: .9em; }
 
 .player-card { display: block; }
 .player-card:hover { border-color: var(--felt2); }

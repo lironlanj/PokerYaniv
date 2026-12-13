@@ -1,0 +1,10 @@
+# private group data – never commit
+*.xlsx
+data/
+poker-backup-*.json
+__pycache__/
+tools/.devdb/
+.claude/
+# local upload helper folders
+להעלאה לגיטהאב/
+עדכון */
