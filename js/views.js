@@ -104,6 +104,11 @@ export function renderHome(root, rerender) {
   const lb = leaderboard(games);
   const rec = groupRecords(ranked(), games);
   const last = all[all.length - 1];
+  // Guests get their own table unless "כולל אורחים" already merges them into the ranking
+  const guestRows = showGuests() ? [] : store.state.players
+    .filter((p) => p.type === "guest")
+    .map((p) => ({ p, s: playerStats(p.id, games, adjsFor(games)) }))
+    .filter((x) => x.s.n > 0);
   const top = [...lb].sort((a, b) => b.s.total - a.s.total)[0];
 
   root.innerHTML = `
@@ -132,6 +137,20 @@ export function renderHome(root, rerender) {
         { key: "form", label: "פורמה", html: (r) => formDots(r.s.form), sortable: false },
       ], lb, { defaultSort: { key: "total", dir: -1 }, rowAttrs: (r) => `class="link" data-go="#/player/${r.p.id}"` })}
     </div>
+
+    ${guestRows.length ? `
+    <div class="section">
+      <div class="spread"><h2>אורחים</h2><span class="muted small">לא נכללים בדירוג החברים · מהסשנים שנרשמו באפליקציה</span></div>
+      ${sortableTable("home-guests", [
+        { key: "name", label: "אורח", value: (r) => r.p.name, html: (r) => playerLink(r.p.id) },
+        { key: "total", label: "רווח כולל", value: (r) => r.s.total, html: (r) => totalCell(r.s) },
+        { key: "n", label: "סשנים", value: (r) => r.s.n },
+        { key: "avg", label: "ממוצע לסשן", value: (r) => r.s.avg, html: (r) => money(r.s.avg) },
+        { key: "wins", label: "נצחונות 💪", value: (r) => r.s.wins },
+        { key: "up", label: "% סשנים ברווח", value: (r) => r.s.upRate, html: (r) => pct(r.s.upRate) },
+        { key: "form", label: "פורמה", html: (r) => formDots(r.s.form), sortable: false },
+      ], guestRows, { defaultSort: { key: "total", dir: -1 }, rowAttrs: (r) => `class="link" data-go="#/player/${r.p.id}"` })}
+    </div>` : ""}
 
     <div class="card section">
       <div class="spread"><h2>רווח מצטבר</h2><span class="muted small">לחיצה על שם במקרא מסתירה/מציגה</span></div>
