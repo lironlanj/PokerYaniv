@@ -33,6 +33,19 @@ function liveBanner() {
     .join("");
 }
 
+// "כולל אורחים" toggle: guests ranked alongside regulars (remembered per device)
+const showGuests = () => localStorage.getItem("showGuests") === "1";
+const ranked = () => (showGuests() ? store.state.players : regulars());
+const guestTag = (p) => (p.type === "guest" ? ' <span class="tag">אורח</span>' : "");
+const guestToggle = () =>
+  `<label class="pill ${showGuests() ? "active" : ""}" style="cursor:pointer"><input type="checkbox" data-guests hidden ${showGuests() ? "checked" : ""}>כולל אורחים</label>`;
+function bindGuestToggle(root, rerender) {
+  $("[data-guests]", root)?.addEventListener("change", (e) => {
+    localStorage.setItem("showGuests", e.target.checked ? "1" : "0");
+    rerender();
+  });
+}
+
 const adjsFor = (games) => filterAdjByPeriod(store.state.adjustments, games);
 
 /** Running total over a player's sessions, with balance corrections folded in at their date. */
@@ -54,7 +67,7 @@ function totalCell(s) {
 /** Leaderboard rows for a set of games. */
 function leaderboard(games) {
   const adjs = adjsFor(games);
-  return regulars()
+  return ranked()
     .map((p) => ({ p, s: playerStats(p.id, games, adjs) }))
     .filter((x) => x.s.n > 0);
 }
@@ -89,7 +102,7 @@ export function renderHome(root, rerender) {
   const all = closedGames(store.state.games);
   const games = filterByPeriod(all);
   const lb = leaderboard(games);
-  const rec = groupRecords(regulars(), games);
+  const rec = groupRecords(ranked(), games);
   const last = all[all.length - 1];
   const top = [...lb].sort((a, b) => b.s.total - a.s.total)[0];
 
@@ -97,7 +110,7 @@ export function renderHome(root, rerender) {
     ${liveBanner()}
     <div class="spread">
       <h1>לוח המובילים</h1>
-      ${periodPills()}
+      <div class="row">${guestToggle()}${periodPills()}</div>
     </div>
     <div class="kpis section">
       <div class="kpi"><div class="label">סשנים</div><div class="value">${games.length}</div><div class="sub">ממוצע ${dec(rec.avgPlayers)} שחקנים</div></div>
@@ -109,7 +122,7 @@ export function renderHome(root, rerender) {
     <div class="section">
       ${sortableTable("home-lb", [
         { key: "rank", label: "#", html: (r, i) => i + 1, cls: "rank", sortable: false },
-        { key: "name", label: "שחקן", value: (r) => r.p.name, html: (r) => playerLink(r.p.id) },
+        { key: "name", label: "שחקן", value: (r) => r.p.name, html: (r) => playerLink(r.p.id) + guestTag(r.p) },
         { key: "total", label: "רווח כולל", value: (r) => r.s.total, html: (r) => totalCell(r.s) },
         { key: "n", label: "סשנים", value: (r) => r.s.n },
         { key: "avg", label: "ממוצע לסשן", value: (r) => r.s.avg, html: (r) => money(r.s.avg) },
@@ -131,6 +144,7 @@ export function renderHome(root, rerender) {
     </div>`;
 
   bindPeriod(root, rerender);
+  bindGuestToggle(root, rerender);
   bindSortable(root, rerender);
   $$("[data-go]", root).forEach((tr) => tr.addEventListener("click", () => (location.hash = tr.dataset.go)));
   cumulativeChart($("#cum", root), games, lb.map((x) => x.p));
@@ -182,11 +196,12 @@ export function renderSessions(root, rerender) {
 /* ============================================================= PLAYERS */
 export function renderPlayers(root, rerender) {
   const games = filterByPeriod(closedGames(store.state.games));
-  const cards = regulars()
+  const cards = ranked()
     .map((p) => ({ p, s: playerStats(p.id, games, adjsFor(games)) }))
+    .filter((x) => x.p.type !== "guest" || x.s.n > 0)
     .sort((a, b) => b.s.total - a.s.total);
   root.innerHTML = `
-    <div class="spread"><h1>שחקנים</h1>${periodPills()}</div>
+    <div class="spread"><h1>שחקנים</h1><div class="row">${guestToggle()}${periodPills()}</div></div>
     <div class="grid g3 section">
       ${cards.map(({ p, s }) => `
         <a class="card player-card" href="#/player/${p.id}">
@@ -198,13 +213,14 @@ export function renderPlayers(root, rerender) {
         </a>`).join("")}
     </div>
     ${(() => {
-      const guests = store.state.players.filter((p) => p.type === "guest");
+      const guests = showGuests() ? [] : store.state.players.filter((p) => p.type === "guest");
       return guests.length ? `
       <div class="section"><h2>אורחים</h2><p class="muted small" style="margin-top:-.3rem">לא נספרים בטבלאות. מנהל יכול להפוך אורח לקבוע במסך ניהול.</p>
         <div class="pills">${guests.map((p) => `<a class="pill" href="#/player/${esc(p.id)}">${esc(p.name)} · ${playerStats(p.id, closedGames(store.state.games)).n}</a>`).join("")}</div>
       </div>` : "";
     })()}`;
   bindPeriod(root, rerender);
+  bindGuestToggle(root, rerender);
   for (const { p, s } of cards) {
     const data = runningTotal(s.rows, s.adjList);
     chart($(`[data-spark="${p.id}"]`, root), {
@@ -222,7 +238,7 @@ export function renderPlayer(root, rerender, pid) {
   const games = filterByPeriod(closedGames(store.state.games));
   const s = playerStats(pid, games, adjsFor(games));
   const yr = byYear([p], closedGames(store.state.games), store.state.adjustments || []);
-  const others = regulars().filter((o) => o.id !== pid);
+  const others = ranked().filter((o) => o.id !== pid);
   const h2h = others.map((o) => ({ o, ...headToHead(pid, o.id, games) })).filter((x) => x.together > 0);
   const streakTxt = s.streak > 0 ? `${s.streak} ברווח` : s.streak < 0 ? `${-s.streak} בהפסד` : "—";
 
@@ -295,6 +311,7 @@ export function renderPlayer(root, rerender, pid) {
     </div>`;
 
   bindPeriod(root, rerender);
+  bindGuestToggle(root, rerender);
   bindSortable(root, rerender);
   const color = playerColor(pid);
   chart($("#p-cum", root), {
@@ -321,8 +338,8 @@ export function renderStats(root, rerender) {
   const all = closedGames(store.state.games);
   const games = filterByPeriod(all);
   const lb = leaderboard(games);
-  const rec = groupRecords(regulars(), games);
-  const yr = byYear(regulars(), all, store.state.adjustments || []);
+  const rec = groupRecords(ranked(), games);
+  const yr = byYear(ranked(), all, store.state.adjustments || []);
   const ps = lb.map((x) => x.p);
   const card = (title, r, fmt) => `<div class="kpi"><div class="label">${title}</div><div class="value">${r ? fmt(r) : "—"}</div>${r?.g ? `<div class="sub"><a href="#/session/${r.g.id}">${dateFmt(r.g.date)}</a>${r.who ? " · " + esc(r.who) : ""}</div>` : ""}</div>`;
 
@@ -335,7 +352,7 @@ export function renderStats(root, rerender) {
   };
 
   root.innerHTML = `
-    <div class="spread"><h1>סטטיסטיקות</h1>${periodPills()}</div>
+    <div class="spread"><h1>סטטיסטיקות</h1><div class="row">${guestToggle()}${periodPills()}</div></div>
 
     <div class="kpis section">
       ${card("הרווח הגדול בסשן", rec.bigWin, (r) => money(r.v))}
@@ -347,7 +364,7 @@ export function renderStats(root, rerender) {
     <div class="section">
       <h2>טבלה מלאה</h2>
       ${sortableTable("stats-full", [
-        { key: "name", label: "שחקן", value: (r) => r.p.name, html: (r) => playerLink(r.p.id) },
+        { key: "name", label: "שחקן", value: (r) => r.p.name, html: (r) => playerLink(r.p.id) + guestTag(r.p) },
         { key: "n", label: "סשנים", value: (r) => r.s.n },
         { key: "att", label: "נוכחות", value: (r) => r.s.attendance, html: (r) => pct(r.s.attendance) },
         { key: "total", label: "רווח", value: (r) => r.s.total, html: (r) => totalCell(r.s) },
@@ -398,6 +415,7 @@ export function renderStats(root, rerender) {
     </div>`;
 
   bindPeriod(root, rerender);
+  bindGuestToggle(root, rerender);
   bindSortable(root, rerender);
 
   const sorted = [...lb].sort((a, b) => b.s.total - a.s.total);
