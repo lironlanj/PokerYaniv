@@ -83,6 +83,19 @@ export function filterByPeriod(games, period = getPeriod()) {
   return games.filter((g) => g.date.startsWith(period));
 }
 
+/** Balance corrections that fall inside the selected period. */
+export function filterAdjByPeriod(adjs, games, period = getPeriod()) {
+  adjs = adjs || [];
+  if (period === "all") return adjs;
+  if (period === "last20") return games.length ? adjs.filter((a) => a.date >= games[0].date) : [];
+  if (period === "12m") {
+    const d = new Date(); d.setFullYear(d.getFullYear() - 1);
+    const iso = d.toISOString().slice(0, 10);
+    return adjs.filter((a) => a.date >= iso);
+  }
+  return adjs.filter((a) => a.date.startsWith(period));
+}
+
 export function periodPills(current = getPeriod()) {
   return `<div class="pills" data-period-pills>${periodOptions()
     .map(([v, l]) => `<button class="pill ${v === current ? "active" : ""}" data-period="${v}">${l}</button>`)

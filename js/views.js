@@ -6,7 +6,7 @@ import {
 } from "./stats.js";
 import {
   $, $$, esc, money, plain, dec, pct, dateFmt, avatar, playerColor, playerName, playerLink,
-  formDots, periodPills, filterByPeriod, getPeriod, setPeriod, sortableTable, bindSortable,
+  formDots, periodPills, filterByPeriod, filterAdjByPeriod, getPeriod, setPeriod, sortableTable, bindSortable,
   chart, moneyTick,
 } from "./util.js";
 
@@ -33,15 +33,34 @@ function liveBanner() {
     .join("");
 }
 
+const adjsFor = (games) => filterAdjByPeriod(store.state.adjustments, games);
+
+/** Running total over a player's sessions, with balance corrections folded in at their date. */
+function runningTotal(rows, adjList = []) {
+  const pending = [...adjList].sort((a, b) => a.date.localeCompare(b.date));
+  let run = 0;
+  return rows.map((r, i) => {
+    while (pending.length && (pending[0].date <= r.g.date || i === rows.length - 1)) run += Number(pending.shift().amount || 0);
+    return (run += r.profit);
+  });
+}
+
+/** Total profit, marked when it includes a balance correction. */
+function totalCell(s) {
+  if (!s.adj) return money(s.total);
+  return `<span title="כולל תיקון יתרה של ₪${plain(s.adj)}">${money(s.total)}<sup class="muted">*</sup></span>`;
+}
+
 /** Leaderboard rows for a set of games. */
 function leaderboard(games) {
+  const adjs = adjsFor(games);
   return regulars()
-    .map((p) => ({ p, s: playerStats(p.id, games) }))
+    .map((p) => ({ p, s: playerStats(p.id, games, adjs) }))
     .filter((x) => x.s.n > 0);
 }
 
 function cumulativeChart(canvas, games, players) {
-  const { labels, series } = cumulativeSeries(players, games);
+  const { labels, series } = cumulativeSeries(players, games, adjsFor(games));
   chart(canvas, {
     type: "line",
     data: {
@@ -91,7 +110,7 @@ export function renderHome(root, rerender) {
       ${sortableTable("home-lb", [
         { key: "rank", label: "#", html: (r, i) => i + 1, cls: "rank", sortable: false },
         { key: "name", label: "שחקן", value: (r) => r.p.name, html: (r) => playerLink(r.p.id) },
-        { key: "total", label: "רווח כולל", value: (r) => r.s.total, html: (r) => money(r.s.total) },
+        { key: "total", label: "רווח כולל", value: (r) => r.s.total, html: (r) => totalCell(r.s) },
         { key: "n", label: "סשנים", value: (r) => r.s.n },
         { key: "avg", label: "ממוצע לסשן", value: (r) => r.s.avg, html: (r) => money(r.s.avg) },
         { key: "wins", label: "נצחונות 💪", value: (r) => r.s.wins },
@@ -164,7 +183,7 @@ export function renderSessions(root, rerender) {
 export function renderPlayers(root, rerender) {
   const games = filterByPeriod(closedGames(store.state.games));
   const cards = regulars()
-    .map((p) => ({ p, s: playerStats(p.id, games) }))
+    .map((p) => ({ p, s: playerStats(p.id, games, adjsFor(games)) }))
     .sort((a, b) => b.s.total - a.s.total);
   root.innerHTML = `
     <div class="spread"><h1>שחקנים</h1>${periodPills()}</div>
@@ -187,8 +206,7 @@ export function renderPlayers(root, rerender) {
     })()}`;
   bindPeriod(root, rerender);
   for (const { p, s } of cards) {
-    let run = 0;
-    const data = s.rows.map((r) => (run += r.profit));
+    const data = runningTotal(s.rows, s.adjList);
     chart($(`[data-spark="${p.id}"]`, root), {
       type: "line",
       data: { labels: data.map((_, i) => i), datasets: [{ data, borderColor: playerColor(p.id), borderWidth: 2, pointRadius: 0, fill: false, tension: .25 }] },
@@ -202,8 +220,8 @@ export function renderPlayer(root, rerender, pid) {
   const p = store.state.players.find((x) => x.id === pid);
   if (!p) { root.innerHTML = `<p>שחקן לא נמצא</p>`; return; }
   const games = filterByPeriod(closedGames(store.state.games));
-  const s = playerStats(pid, games);
-  const yr = byYear([p], closedGames(store.state.games));
+  const s = playerStats(pid, games, adjsFor(games));
+  const yr = byYear([p], closedGames(store.state.games), store.state.adjustments || []);
   const others = regulars().filter((o) => o.id !== pid);
   const h2h = others.map((o) => ({ o, ...headToHead(pid, o.id, games) })).filter((x) => x.together > 0);
   const streakTxt = s.streak > 0 ? `${s.streak} ברווח` : s.streak < 0 ? `${-s.streak} בהפסד` : "—";
@@ -217,7 +235,7 @@ export function renderPlayer(root, rerender, pid) {
     </div>
 
     <div class="kpis section">
-      ${k("רווח כולל", money(s.total))}
+      ${k("רווח כולל", money(s.total), s.adj ? `כולל תיקון יתרה ${money(s.adj)}` : "")}
       ${k("ממוצע לסשן", money(s.avg), `סטיית תקן ₪${plain(s.sd)}`)}
       ${k("נצחונות 💪", s.wins, `${pct(s.winRate)} מהסשנים`)}
       ${k("סשנים ברווח", pct(s.upRate), `${s.up} ברווח · ${s.down} בהפסד · ${s.even} מאוזן`)}
@@ -256,6 +274,15 @@ export function renderPlayer(root, rerender, pid) {
       ], h2h, { defaultSort: { key: "t", dir: -1 } })}
     </div>
 
+    ${s.adjList.length ? `
+    <div class="section">
+      <h2>תיקוני יתרה</h2>
+      <p class="muted small" style="margin-top:-.3rem">נכללים ברווח הכולל ובשנה שלהם בלבד – לא בממוצע, נצחונות, רצפים או מספר סשנים.</p>
+      <div class="table-wrap"><table><thead><tr><th>תאריך</th><th>סכום</th><th>הערה</th></tr></thead><tbody>
+        ${s.adjList.map((a) => `<tr><td>${dateFmt(a.date)}</td><td>${money(Number(a.amount))}</td><td>${esc(a.note || "")}</td></tr>`).join("")}
+      </tbody></table></div>
+    </div>` : ""}
+
     <div class="section">
       <h2>היסטוריה</h2>
       ${sortableTable("p-hist", [
@@ -270,10 +297,9 @@ export function renderPlayer(root, rerender, pid) {
   bindPeriod(root, rerender);
   bindSortable(root, rerender);
   const color = playerColor(pid);
-  let run = 0;
   chart($("#p-cum", root), {
     type: "line",
-    data: { labels: s.rows.map((r) => dateFmt(r.g.date)), datasets: [{ label: p.name, data: s.rows.map((r) => (run += r.profit)), borderColor: color, backgroundColor: color + "33", fill: true, pointRadius: 0, tension: .2 }] },
+    data: { labels: s.rows.map((r) => dateFmt(r.g.date)), datasets: [{ label: p.name, data: runningTotal(s.rows, s.adjList), borderColor: color, backgroundColor: color + "33", fill: true, pointRadius: 0, tension: .2 }] },
     options: { plugins: { legend: { display: false } }, scales: { y: { ticks: { callback: moneyTick } }, x: { ticks: { maxTicksLimit: 8 } } } },
   });
   const last40 = s.rows.slice(-40);
@@ -296,7 +322,7 @@ export function renderStats(root, rerender) {
   const games = filterByPeriod(all);
   const lb = leaderboard(games);
   const rec = groupRecords(regulars(), games);
-  const yr = byYear(regulars(), all);
+  const yr = byYear(regulars(), all, store.state.adjustments || []);
   const ps = lb.map((x) => x.p);
   const card = (title, r, fmt) => `<div class="kpi"><div class="label">${title}</div><div class="value">${r ? fmt(r) : "—"}</div>${r?.g ? `<div class="sub"><a href="#/session/${r.g.id}">${dateFmt(r.g.date)}</a>${r.who ? " · " + esc(r.who) : ""}</div>` : ""}</div>`;
 
@@ -324,7 +350,7 @@ export function renderStats(root, rerender) {
         { key: "name", label: "שחקן", value: (r) => r.p.name, html: (r) => playerLink(r.p.id) },
         { key: "n", label: "סשנים", value: (r) => r.s.n },
         { key: "att", label: "נוכחות", value: (r) => r.s.attendance, html: (r) => pct(r.s.attendance) },
-        { key: "total", label: "רווח", value: (r) => r.s.total, html: (r) => money(r.s.total) },
+        { key: "total", label: "רווח", value: (r) => r.s.total, html: (r) => totalCell(r.s) },
         { key: "avg", label: "ממוצע", value: (r) => r.s.avg, html: (r) => money(r.s.avg) },
         { key: "sd", label: "סטיית תקן", title: "תנודתיות – כמה התוצאות מתפזרות", value: (r) => r.s.sd, html: (r) => "₪" + plain(r.s.sd) },
         { key: "wins", label: "💪", value: (r) => r.s.wins },

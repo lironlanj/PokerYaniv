@@ -22,12 +22,13 @@ export function normPhone(raw) {
 const looksLikePassword = (s) => !/^(github_pat_|ghp_|gho_|ghs_)/.test(String(s).trim()) && String(s).trim().length < 30
   && !(GITHUB.apiBase.includes("127.0.0.1") || GITHUB.apiBase.includes("localhost")); // dev token is "dev"
 
-const emptyDb = () => ({ version: 2, players: [], games: [], settings: { buyIn: 50 } });
+const emptyDb = () => ({ version: 2, players: [], games: [], adjustments: [], settings: { buyIn: 50 } });
 
 /** Seed / old data → current shape (players get a type). */
 function migrate(db) {
   db.players = (db.players || []).map((p) => ({ type: "regular", active: true, ...p }));
   db.games = db.games || [];
+  db.adjustments = db.adjustments || [];
   db.settings = { buyIn: db.buyIn || 50, ...(db.settings || {}) };
   delete db.buyIn;
   db.version = 2;
@@ -57,6 +58,8 @@ class Base {
   deleteGame(id) { return this.remove("games", id); }
   savePlayer(p) { return this.upsert("players", { ...p }); }
   deletePlayer(id) { return this.remove("players", id); }
+  saveAdjustment(a) { return this.upsert("adjustments", { ...a }); }
+  deleteAdjustment(id) { return this.remove("adjustments", id); }
   saveSettings(s) { this.state.settings = { ...s }; return this.commit(); }
   importSeed(seed) {
     const s = migrate(structuredClone(seed));

@@ -1,6 +1,6 @@
 // Admin: players (regular / guest, phone), group access, settings, import / backup.
 import { store, isDemo, normPhone } from "./store.js";
-import { $, $$, esc, act, toast, todayIso } from "./util.js";
+import { $, $$, esc, act, toast, todayIso, money, dateFmt, playerName } from "./util.js";
 import { addPeopleDialog, whatsappLink } from "./contacts.js";
 
 const appUrl = () => location.origin + location.pathname;
@@ -8,6 +8,7 @@ const appUrl = () => location.origin + location.pathname;
 export function renderAdmin(root) {
   if (!store.isAdmin) { root.innerHTML = `<p class="muted">אין הרשאה.</p>`; return; }
   const { players, settings, games } = store.state;
+  const adjustments = store.state.adjustments || [];
   const gamesOf = (pid) => games.filter((g) => g.results?.[pid]).length;
   const sorted = [...players].sort((a, b) =>
     (a.type === "guest") - (b.type === "guest") || (b.active !== false) - (a.active !== false) || a.name.localeCompare(b.name, "he"));
@@ -42,6 +43,31 @@ export function renderAdmin(root) {
           </tr>`).join("")}
         </tbody>
       </table></div>
+    </div>
+
+    <div class="card section">
+      <h2>תיקוני יתרה</h2>
+      <p class="muted small" style="margin-top:-.3rem">
+        ליישור יתרה של שחקן כשיש פער שלא נמצא לו סשן. התיקון נספר ברווח הכולל, בשנה שלו ובגרף המצטבר –
+        <b>לא</b> במספר הסשנים, בממוצע, בנצחונות, ברצפים או בשיא/שפל. מסומן ב-* ומופיע בדף השחקן.
+      </p>
+      ${adjustments.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>שחקן</th><th>סכום</th><th>תאריך</th><th>הערה</th><th></th></tr></thead>
+        <tbody>${[...adjustments].sort((a, b) => b.date.localeCompare(a.date)).map((a) => `
+          <tr><td>${esc(playerName(a.pid))}</td><td>${money(Number(a.amount))}</td><td>${dateFmt(a.date)}</td><td>${esc(a.note || "")}</td>
+            <td><button class="btn sm danger" data-adel="${esc(a.id)}">מחיקה</button></td></tr>`).join("")}
+        </tbody></table></div>` : ""}
+      <div class="row" style="margin-top:.7rem">
+        <label class="field">שחקן
+          <select id="adj-player">${sorted.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label>
+        <label class="field">סכום ₪ (מינוס להורדה)
+          <input type="number" id="adj-amount" step="10" placeholder="-200" style="width:7rem"></label>
+        <label class="field">תאריך (קובע לאיזו שנה)
+          <input type="date" id="adj-date" value="${new Date().getFullYear() - 1}-12-31"></label>
+        <label class="field" style="flex:1;min-width:10rem">הערה
+          <input type="text" id="adj-note" placeholder="יישור מול האפליקציה המקבילה"></label>
+        <button class="btn primary" id="adj-add" style="align-self:flex-end">+ הוספת תיקון</button>
+      </div>
     </div>
 
     <div class="grid g2 section">
@@ -98,6 +124,20 @@ export function renderAdmin(root) {
   $$("[data-pdel]", root).forEach((b) => b.addEventListener("click", () => {
     const p = byId(b.dataset.pdel);
     if (confirm(`למחוק את ${p.name}? (אין לו סשנים)`)) act(() => store.deletePlayer(p.id), "נמחק");
+  }));
+
+  $("#adj-add", root).addEventListener("click", () => {
+    const pid = $("#adj-player", root).value;
+    const amount = Number($("#adj-amount", root).value);
+    const date = $("#adj-date", root).value;
+    const note = $("#adj-note", root).value.trim();
+    if (!amount) return toast("הקלד סכום (למשל -200)", true);
+    if (!date) return toast("בחר תאריך", true);
+    if (!confirm(`להוסיף תיקון יתרה של ₪${amount} ל${playerName(pid)} בתאריך ${dateFmt(date)}?`)) return;
+    act(() => store.saveAdjustment({ id: "a" + Date.now().toString(36), pid, amount, date, note }), "התיקון נשמר");
+  });
+  $$("[data-adel]", root).forEach((b) => b.addEventListener("click", () => {
+    if (confirm("למחוק את תיקון היתרה?")) act(() => store.deleteAdjustment(b.dataset.adel), "נמחק");
   }));
 
   $("#buyin", root).addEventListener("change", (e) =>

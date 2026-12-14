@@ -40,8 +40,15 @@ export function stdev(arr) {
   return Math.sqrt(arr.reduce((s, x) => s + (x - m) ** 2, 0) / (arr.length - 1));
 }
 
+/**
+ * Balance corrections ("תיקון יתרה"): { id, pid, amount, date, note }.
+ * They change total profit, yearly totals and the cumulative line only –
+ * never session counts, averages, wins, streaks or best/worst.
+ */
+export const adjOf = (pid, adjs = []) => adjs.filter((a) => a.pid === pid);
+
 /** Full stat block for one player over the given (closed, sorted) games. */
-export function playerStats(pid, games) {
+export function playerStats(pid, games, adjs = []) {
   const rows = [];
   for (const g of games) {
     const r = g.results?.[pid];
@@ -52,7 +59,10 @@ export function playerStats(pid, games) {
   }
   const profits = rows.map((r) => r.profit);
   const n = rows.length;
-  const total = profits.reduce((a, b) => a + b, 0);
+  const sessionTotal = profits.reduce((a, b) => a + b, 0);
+  const myAdj = adjOf(pid, adjs);
+  const adj = myAdj.reduce((s, a) => s + Number(a.amount || 0), 0);
+  const total = sessionTotal + adj;
   const wins = rows.filter((r) => gameWinner(r.g).id === pid).length;
   const up = profits.filter((p) => p > 0).length;
   const down = profits.filter((p) => p < 0).length;
@@ -80,8 +90,8 @@ export function playerStats(pid, games) {
 
   const last10 = profits.slice(-10);
   return {
-    pid, n, total,
-    avg: n ? total / n : 0,
+    pid, n, total, sessionTotal, adj, adjList: myAdj,
+    avg: n ? sessionTotal / n : 0,
     best: n ? Math.max(...profits) : 0,
     worst: n ? Math.min(...profits) : 0,
     wins,
@@ -104,25 +114,26 @@ export function playerStats(pid, games) {
 }
 
 /** Cumulative profit series per player, indexed by game (for charts). */
-export function cumulativeSeries(players, games) {
+export function cumulativeSeries(players, games, adjs = []) {
   const labels = games.map((g) => g.date);
   const series = players.map((p) => {
     let run = 0;
-    return {
-      player: p,
-      data: games.map((g) => {
-        const v = rowProfit(g.results?.[p.id], g.buyIn || 50);
-        if (v != null) run += v;
-        return run;
-      }),
-    };
+    // a correction is applied at the first game on/after its date (or the last game)
+    const pending = adjOf(p.id, adjs).slice().sort((a, b) => a.date.localeCompare(b.date));
+    const data = games.map((g, i) => {
+      while (pending.length && (pending[0].date <= g.date || i === games.length - 1)) run += Number(pending.shift().amount || 0);
+      const v = rowProfit(g.results?.[p.id], g.buyIn || 50);
+      if (v != null) run += v;
+      return run;
+    });
+    return { player: p, data };
   });
   return { labels, series };
 }
 
 /** Totals by year: { years: [..], rows: [{player, byYear:{y:sum}, total}] } */
-export function byYear(players, games) {
-  const years = [...new Set(games.map((g) => g.date.slice(0, 4)))].sort();
+export function byYear(players, games, adjs = []) {
+  const years = [...new Set([...games, ...adjs].map((g) => g.date.slice(0, 4)))].sort();
   const rows = players.map((p) => {
     const byYear = {};
     for (const g of games) {
@@ -130,6 +141,10 @@ export function byYear(players, games) {
       if (v == null) continue;
       const y = g.date.slice(0, 4);
       byYear[y] = (byYear[y] || 0) + v;
+    }
+    for (const a of adjOf(p.id, adjs)) {
+      const y = a.date.slice(0, 4);
+      byYear[y] = (byYear[y] || 0) + Number(a.amount || 0);
     }
     return { player: p, byYear };
   });
