@@ -20,7 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 04fe9ae811f7249537e9adc557d90412d3a5c6fe
+          ref: 910ee45db0cc1782259f9bfb39cc9a0ccecd096b
       - run: mkdir _site && cp -r index.html manifest.webmanifest LICENSE css js icons _site/
       - uses: actions/upload-pages-artifact@v3
       - id: pages
