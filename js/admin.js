@@ -1,14 +1,104 @@
+// © 2026 לירון לנגר. כל הזכויות שמורות.
 // Admin: players (regular / guest, phone), group access, settings, import / backup.
-import { store, isDemo, normPhone } from "./store.js";
+import { store, isDemo, normPhone, MIN_PASSWORD } from "./store.js";
 import { $, $$, esc, act, toast, todayIso, money, dateFmt, playerName } from "./util.js";
 import { addPeopleDialog, whatsappLink } from "./contacts.js";
 
 const appUrl = () => location.origin + location.pathname;
 
+/** Shows new codes once, with a WhatsApp / copy button for each. */
+function codesDialog(made) {
+  const wrap = document.createElement("div");
+  wrap.className = "modal-backdrop";
+  const text = ({ pid, code, role }) => `היי ${playerName(pid)}, זה הקישור לאפליקציית הפוקר שלנו: ${appUrl()}\nהקוד האישי שלך (${role === "viewer" ? "לצפייה בלבד" : "כולל עריכה"}, לא להעביר הלאה): ${code}`;
+  wrap.innerHTML = `
+    <div class="modal card">
+      <h2>${made.length === 1 ? "קוד הכניסה מוכן" : `${made.length} קודי כניסה מוכנים`}</h2>
+      <p class="muted small">הקודים מוצגים <b>פעם אחת</b> ולא נשמרים בשום מקום. שלחו אותם עכשיו. אם קוד הלך לאיבוד, מנפיקים חדש.</p>
+      <div class="table-wrap"><table><tbody>${made.map((m, i) => {
+        const { pid, code } = m;
+        const phone = store.state.players.find((p) => p.id === pid)?.phone;
+        return `<tr><td><b>${esc(playerName(pid))}</b></td><td><code class="login-code" dir="ltr">${esc(code)}</code></td>
+          <td class="row" style="flex-wrap:nowrap"><a class="btn sm" target="_blank" rel="noopener" href="${whatsappLink(text(m), phone)}">ווטסאפ</a>
+          <button class="btn sm" data-copy="${i}">העתקה</button></td></tr>`;
+      }).join("")}</tbody></table></div>
+      <div class="row section"><button class="btn primary" data-close>סיימתי לשלוח</button></div>
+    </div>`;
+  document.body.appendChild(wrap);
+  $$("[data-copy]", wrap).forEach((b) => b.addEventListener("click", () => {
+    navigator.clipboard.writeText(text(made[+b.dataset.copy])).then(() => toast("הועתק"), () => toast("ההעתקה נכשלה", true));
+  }));
+  $("[data-close]", wrap).addEventListener("click", () => {
+    wrap.remove();
+    document.dispatchEvent(new Event("modal-closed"));
+  });
+}
+
+/** Turn a player into a manager. The GitHub key travels inside the code and is never shown. */
+function managerDialog(pid, onOk) {
+  const wrap = document.createElement("div");
+  wrap.className = "modal-backdrop";
+  wrap.innerHTML = `
+    <div class="modal card">
+      <h2>קוד עריכה ל${esc(playerName(pid))}</h2>
+      <p class="muted small">הקוד מאפשר כניסה עם עריכה. מפתח גיטהאב נשמר מוצפן בתוכו: לא צריך לשלוח אותו והוא לא מוצג לאף אחד.</p>
+      <form class="stack">
+        <label class="field">הרשאה
+          <select data-role><option value="manager">מנהל: סשנים, שחקנים ונתונים</option><option value="owner">בעלים: גם משתמשים וסיסמה (רק לך)</option></select></label>
+        <label class="field">מפתח נפרד (לא חובה; ריק = המפתח של המכשיר הזה)
+          <input type="password" dir="ltr" data-token placeholder="github_pat_…" autocomplete="off"></label>
+        <p class="muted small" style="margin:0">מפתח נפרד מאפשר לבטל מנהל אחד בגיטהאב בלי להחליף גם את שלך.</p>
+        <div class="row"><button class="btn primary">יצירת קוד</button><button type="button" class="btn ghost" data-x>ביטול</button></div>
+      </form>
+    </div>`;
+  document.body.appendChild(wrap);
+  const close = () => { wrap.remove(); document.dispatchEvent(new Event("modal-closed")); };
+  $("[data-x]", wrap).addEventListener("click", close);
+  $("form", wrap).addEventListener("submit", (e) => {
+    e.preventDefault();
+    const role = $("[data-role]", wrap).value, token = $("[data-token]", wrap).value.trim();
+    close();
+    onOk(role, token);
+  });
+}
+
+const ROLE = { manager: "מנהל", owner: "בעלים" };
+
+/** Personal logins: one row per player / guest. */
+function usersCard(sorted) {
+  const rows = sorted.filter((p) => p.active !== false || store.userOf(p.id));
+  const missing = rows.filter((p) => !store.userOf(p.id)).length;
+  return `
+    <div class="card section" id="users">
+      <div class="spread">
+        <h2 style="margin:0">משתמשים והרשאות</h2>
+        ${missing ? `<button class="btn primary" id="users-all">קוד צפייה לכל מי שאין (${missing})</button>` : ""}
+      </div>
+      <p class="muted small">
+        <b>צפייה</b>: רואים תוצאות וסטטיסטיקות, בלי טלפונים ובלי לשנות כלום. <b>מנהל</b>: עורך סשנים, שחקנים ונתונים, בלי הכרטיס הזה.
+        ביטול חוסם רק את הקוד האישי. מי שמכיר גם את סיסמת הקבוצה ייחסם רק אחרי שתחליף אותה.
+      </p>
+      <div class="table-wrap"><table>
+        <thead><tr><th>שם</th><th>סוג</th><th>כניסה</th><th></th></tr></thead>
+        <tbody>${rows.map((p) => {
+          const u = store.userOf(p.id);
+          const own = store.me?.id === p.id;
+          return `<tr><td><b>${esc(p.name)}</b></td>
+            <td>${p.type === "guest" ? '<span class="tag">אורח</span>' : '<span class="tag gold">קבוע</span>'}</td>
+            <td>${u ? `<span class="pos">✓ ${ROLE[u.role] || "צפייה"}</span> <span class="muted small">מ-${dateFmt(u.at)}${own ? " · המכשיר הזה" : ""}</span>` : '<span class="muted">אין משתמש</span>'}</td>
+            <td class="row" style="flex-wrap:nowrap">${u
+              ? `<button class="btn sm" data-ucode="${esc(p.id)}">קוד חדש</button>${own || ROLE[u.role] ? "" : `<button class="btn sm" data-umanager="${esc(p.id)}">הפיכה למנהל</button>`}${own ? "" : `<button class="btn sm danger" data-urevoke="${esc(p.id)}">ביטול</button>`}`
+              : `<button class="btn sm" data-ucreate="${esc(p.id)}">לצפייה</button><button class="btn sm" data-umanager="${esc(p.id)}">למנהל</button>`}</td></tr>`;
+        }).join("")}</tbody>
+      </table></div>
+    </div>`;
+}
+
 export function renderAdmin(root) {
   if (!store.isAdmin) { root.innerHTML = `<p class="muted">אין הרשאה.</p>`; return; }
   const { players, settings, games } = store.state;
   const adjustments = store.state.adjustments || [];
+  const phones = isDemo() || store.hasPhones;
   const gamesOf = (pid) => games.filter((g) => g.results?.[pid]).length;
   const sorted = [...players].sort((a, b) =>
     (a.type === "guest") - (b.type === "guest") || (b.active !== false) - (a.active !== false) || a.name.localeCompare(b.name, "he"));
@@ -30,7 +120,7 @@ export function renderAdmin(root) {
         <tbody>${sorted.map((p) => `
           <tr>
             <td><input type="text" data-pname="${esc(p.id)}" value="${esc(p.name)}" style="width:9rem"></td>
-            <td><input type="tel" dir="ltr" data-pphone="${esc(p.id)}" value="${esc(p.phone || "")}" placeholder="—" style="width:9.5rem"></td>
+            <td><input type="tel" dir="ltr" data-pphone="${esc(p.id)}" value="${esc(p.phone || "")}" placeholder="${phones ? "—" : "נעול"}" ${phones ? "" : 'disabled title="טלפונים נפתחים רק עם קוד מנהל"'} style="width:9.5rem"></td>
             <td><select data-ptype="${esc(p.id)}">
               <option value="regular" ${p.type !== "guest" ? "selected" : ""}>קבוע</option>
               <option value="guest" ${p.type === "guest" ? "selected" : ""}>אורח</option></select></td>
@@ -44,6 +134,8 @@ export function renderAdmin(root) {
         </tbody>
       </table></div>
     </div>
+
+    ${isDemo() || !store.isOwner ? "" : usersCard(sorted)}
 
     <div class="card section">
       <h2>תיקוני יתרה</h2>
@@ -79,14 +171,14 @@ export function renderAdmin(root) {
       </div>` : `
       <div class="card stack">
         <h2>גישה לקבוצה</h2>
-        <p class="muted small" style="margin:0">כל מי שיש לו את הקישור ואת סיסמת הקבוצה יכול לצפות. רק המכשיר הזה (עם מפתח המנהל) יכול לערוך.</p>
+        <p class="muted small" style="margin:0">שחקן רשום נכנס עם השם שלו וסיסמת הקבוצה, ונשאר מחובר במכשיר. זו כניסה לצפייה בלבד.</p>
         <div class="row">
           <a class="btn" target="_blank" rel="noopener" href="${whatsappLink(`♠ אפליקציית הפוקר שלנו: ${appUrl()}`)}">שליחת קישור לקבוצה בווטסאפ</a>
         </div>
-        <label class="field">סיסמת קבוצה חדשה
-          <div class="row"><input type="text" id="new-pass" placeholder="לפחות 6 תווים"><button class="btn" id="change-pass">החלפה</button></div>
-        </label>
-        <div><button class="btn ghost sm" id="admin-out">יציאה ממצב מנהל במכשיר הזה</button></div>
+        ${store.isOwner ? `<label class="field">סיסמת קבוצה חדשה
+          <div class="row"><input type="text" id="new-pass" placeholder="לפחות ${MIN_PASSWORD} תווים"><button class="btn" id="change-pass">החלפה</button></div>
+        </label>` : ""}
+        ${store.slotToken ? "" : `<div><button class="btn ghost sm" id="admin-out">יציאה ממצב מנהל במכשיר הזה</button></div>`}
       </div>`}
 
       <div class="card stack">
@@ -94,6 +186,10 @@ export function renderAdmin(root) {
         <label class="field">סכום כניסה ברירת מחדל (₪)
           <input type="number" id="buyin" value="${settings.buyIn ?? 50}">
         </label>
+        <label class="field">כניסה אחת לסטטיסטיקה (₪)
+          <input type="number" id="stat-unit" value="${settings.statUnit ?? 100}">
+        </label>
+        <p class="muted small" style="margin:0">ספירת הכניסות בסטטיסטיקה לפי סכום: ₪50 = חצי כניסה, ₪150 = כניסה וחצי, בלי קשר לסכום הכניסה של הסשן.</p>
         <p class="muted small" style="margin:0">${games.length} סשנים · ${players.length} שחקנים ואורחים</p>
         <label class="field">ייבוא מהאקסל (קובץ <code>seed.json</code> מהסקריפט, או גיבוי)
           <input type="file" id="seed-file" accept=".json,application/json">
@@ -123,7 +219,38 @@ export function renderAdmin(root) {
   }));
   $$("[data-pdel]", root).forEach((b) => b.addEventListener("click", () => {
     const p = byId(b.dataset.pdel);
-    if (confirm(`למחוק את ${p.name}? (אין לו סשנים)`)) act(() => store.deletePlayer(p.id), "נמחק");
+    if (confirm(`למחוק את ${p.name}? (אין לו סשנים)`)) act(async () => {
+      if (store.userOf(p.id) && !isDemo()) await store.revokeUser(p.id); // never leave a login without an owner
+      await store.deletePlayer(p.id);
+    }, "נמחק");
+  }));
+
+  // creating keys takes a moment on a phone: lock the buttons and say so
+  const busy = (fn) => async () => {
+    const btns = $$("#users button, #change-pass", root);
+    btns.forEach((b) => (b.disabled = true));
+    toast("מעדכן הרשאות…");
+    await act(fn);
+    btns.forEach((b) => (b.disabled = false));
+  };
+  const create = (pids, role, token) => busy(async () => codesDialog(await store.createUsers(pids, role, token)))();
+  $("#users-all", root)?.addEventListener("click", () => {
+    const pids = sorted.filter((p) => p.active !== false && !store.userOf(p.id)).map((p) => p.id);
+    if (confirm(`ליצור קוד לצפייה בלבד ל-${pids.length} שחקנים ואורחים?`)) create(pids);
+  });
+  $$("[data-ucreate]", root).forEach((b) => b.addEventListener("click", () => create([b.dataset.ucreate])));
+  $$("[data-ucode]", root).forEach((b) => b.addEventListener("click", () => {
+    const pid = b.dataset.ucode, role = store.userOf(pid).role || "viewer";
+    if (role !== "viewer" && store.me?.id !== pid) return managerDialog(pid, (r, token) => create([pid], r, token));
+    if (confirm(`להנפיק קוד חדש ל${playerName(pid)}? הקוד הקודם יפסיק לעבוד.`)) create([pid], role);
+  }));
+  $$("[data-umanager]", root).forEach((b) => b.addEventListener("click", () =>
+    managerDialog(b.dataset.umanager, (role, token) => create([b.dataset.umanager], role, token))));
+  $$("[data-urevoke]", root).forEach((b) => b.addEventListener("click", () => {
+    const pid = b.dataset.urevoke;
+    const extra = ROLE[store.userOf(pid).role] ? "\nאם היה לו מפתח נפרד, מחק אותו גם בגיטהאב." : "";
+    if (!confirm(`לבטל את הכניסה של ${playerName(pid)}?${extra}`)) return;
+    busy(async () => { await store.revokeUser(pid); toast("המשתמש בוטל"); })();
   }));
 
   $("#adj-add", root).addEventListener("click", () => {
@@ -143,11 +270,14 @@ export function renderAdmin(root) {
   $("#buyin", root).addEventListener("change", (e) =>
     act(() => store.saveSettings({ ...settings, buyIn: Number(e.target.value) || 50 }), "נשמר"));
 
+  $("#stat-unit", root).addEventListener("change", (e) =>
+    act(() => store.saveSettings({ ...settings, statUnit: Number(e.target.value) || 100 }), "נשמר"));
+
   $("#change-pass", root)?.addEventListener("click", () => {
     const pass = $("#new-pass", root).value.trim();
-    if (pass.length < 6) return toast("סיסמה קצרה מדי", true);
-    if (!confirm("להחליף את סיסמת הקבוצה? כל החברים יצטרכו להקליד את החדשה.")) return;
-    act(() => store.changePassword(pass), "הסיסמה הוחלפה");
+    if (pass.length < MIN_PASSWORD) return toast(`סיסמה קצרה מדי (לפחות ${MIN_PASSWORD} תווים)`, true);
+    if (!confirm("לשמור סיסמת קבוצה חדשה? מי שנכנס עם הקודמת יצטרך להקליד את החדשה. קודים אישיים ממשיכים לעבוד.")) return;
+    busy(async () => { await store.changePassword(pass); toast("סיסמת הקבוצה נשמרה"); })();
   });
   $("#admin-out", root)?.addEventListener("click", () => {
     if (confirm("לצאת ממצב מנהל? תצטרך להדביק שוב את המפתח כדי לערוך.")) store.adminLogout();

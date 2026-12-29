@@ -9,6 +9,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -40,7 +41,7 @@ class Handler(SimpleHTTPRequestHandler):
 
     def _file(self):
         rel = self.path.split("?")[0][len(REPO + "/contents/"):]
-        return DB / rel.replace("/", "__")
+        return DB / re.sub(r"[^\w.-]", "_", rel.replace("/", "__"))  # never leave the DB folder
 
     def do_GET(self):
         path = self.path.split("?")[0]

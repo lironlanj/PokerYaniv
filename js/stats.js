@@ -1,9 +1,20 @@
+// © 2026 לירון לנגר. כל הזכויות שמורות.
 // Pure statistics helpers – no DOM, no store.
 
 export const sortGames = (games) =>
   [...games].sort((a, b) => a.date.localeCompare(b.date) || (a.num || 0) - (b.num || 0));
 
 export const closedGames = (games) => sortGames(games.filter((g) => g.status === "closed"));
+
+/**
+ * Statistics count buy-ins in a fixed ₪ unit (default ₪100), whatever the
+ * session's own buy-in was: ₪50 = ½, ₪150 = 1½. Set from settings.statUnit.
+ */
+let statUnit = 100;
+export const setStatUnit = (v) => { statUnit = Number(v) > 0 ? Number(v) : 100; };
+export const getStatUnit = () => statUnit;
+/** Buy-ins of a row (in session units) → buy-ins in statistics units. */
+export const statBuyins = (buyins, buyIn) => (buyins == null ? null : (buyins * (buyIn || 50)) / statUnit);
 
 /** Profit of one result row (cash mode computes it from buy-ins and cash-out). */
 export function rowProfit(row, buyIn) {
@@ -55,7 +66,7 @@ export function playerStats(pid, games, adjs = []) {
     if (!r) continue;
     const profit = rowProfit(r, g.buyIn || 50);
     if (profit == null) continue;
-    rows.push({ g, profit, buyins: r.buyins ?? null, buyIn: g.buyIn || 50 });
+    rows.push({ g, profit, buyins: statBuyins(r.buyins, g.buyIn), invested: r.buyins == null ? null : r.buyins * (g.buyIn || 50) });
   }
   const profits = rows.map((r) => r.profit);
   const n = rows.length;
@@ -79,7 +90,7 @@ export function playerStats(pid, games, adjs = []) {
 
   // buy-in based stats only over games where buy-ins were recorded
   const withBuy = rows.filter((r) => r.buyins != null);
-  const invested = withBuy.reduce((s, r) => s + r.buyins * r.buyIn, 0);
+  const invested = withBuy.reduce((s, r) => s + r.invested, 0);
   const profitOnBuy = withBuy.reduce((s, r) => s + r.profit, 0);
 
   // peak / drawdown of the running total

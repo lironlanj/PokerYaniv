@@ -1,8 +1,9 @@
+// © 2026 לירון לנגר. כל הזכויות שמורות.
 // Read-only views: dashboard, sessions list, players, player page, stats.
 import { store } from "./store.js";
 import {
   closedGames, sortGames, playerStats, cumulativeSeries, byYear, groupRecords,
-  headToHead, histogram, gameWinner, gamePot, rowProfit,
+  headToHead, histogram, gameWinner, gamePot, rowProfit, statBuyins,
 } from "./stats.js";
 import {
   $, $$, esc, money, plain, dec, pct, dateFmt, avatar, playerColor, playerName, playerLink,
@@ -28,7 +29,7 @@ function liveBanner() {
   return liveGames()
     .map((g) => `<a class="live-banner" href="#/session/${g.id}">
       <div><span class="tag live">● חי עכשיו</span> &nbsp;<b>סשן #${g.num}</b> · ${dateFmt(g.date, true)}</div>
-      <div class="muted">${Object.keys(g.results || {}).length} שחקנים · ${plain(Object.values(g.results || {}).reduce((s, r) => s + (r.buyins || 0), 0))} כניסות ←</div>
+      <div class="muted">${Object.keys(g.results || {}).length} שחקנים · ${dec(statBuyins(Object.values(g.results || {}).reduce((s, r) => s + (r.buyins || 0), 0), g.buyIn))} כניסות ←</div>
     </a>`)
     .join("");
 }
@@ -324,7 +325,7 @@ export function renderPlayer(root, rerender, pid) {
         { key: "date", label: "תאריך", value: (r) => r.g.date, html: (r) => `<a href="#/session/${r.g.id}">${dateFmt(r.g.date)}</a>` },
         { key: "num", label: "#", value: (r) => r.g.num },
         { key: "profit", label: "תוצאה", value: (r) => r.profit, html: (r) => money(r.profit) },
-        { key: "buyins", label: "כניסות", value: (r) => r.buyins },
+        { key: "buyins", label: "כניסות", value: (r) => r.buyins, html: (r) => dec(r.buyins) },
         { key: "win", label: "", html: (r) => (gameWinner(r.g).id === pid ? "💪" : ""), sortable: false },
       ], s.rows, { defaultSort: { key: "date", dir: -1 } })}
     </div>`;

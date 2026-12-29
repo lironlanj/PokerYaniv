@@ -1,3 +1,4 @@
+// © 2026 לירון לנגר. כל הזכויות שמורות.
 // Shared UI helpers.
 import { store } from "./store.js";
 import { closedGames } from "./stats.js";

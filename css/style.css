@@ -1,3 +1,4 @@
+/* © 2026 לירון לנגר. כל הזכויות שמורות. */
 :root {
   /* iPhone notch / status bar / home bar (0 elsewhere) */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -57,7 +58,11 @@ h3 { font-size: 1rem; font-weight: 700; color: var(--muted); }
 body:not(.is-admin) .admin-only { display: none !important; }
 .demo-banner { background: #4a3a12; color: #ffe2a0; text-align: center; padding: .35rem; font-size: .85rem; }
 
-.view { max-width: 1200px; margin: 0 auto; padding: 1.2rem 1rem calc(4rem + var(--safe-bottom)); }
+.view { max-width: 1200px; margin: 0 auto; padding: 1.2rem 1rem 2rem; }
+.copyright {
+  padding: 1rem 1rem calc(1.5rem + var(--safe-bottom)); text-align: center; color: var(--muted); font-size: .8rem;
+}
+.login-code { font-size: 1.05rem; font-weight: 700; letter-spacing: .04em; white-space: nowrap; user-select: all; }
 .loading { padding: 4rem; text-align: center; color: var(--muted); }
 
 /* ---------- building blocks */
@@ -150,7 +155,13 @@ tfoot td { font-weight: 700; background: var(--bg2); }
 
 .seat-row td { vertical-align: middle; }
 .counter { display: inline-flex; align-items: center; gap: .5rem; }
-.counter .n { min-width: 1.6rem; text-align: center; font-size: 1.2rem; font-weight: 800; }
+.counter .n {
+  width: 3.2rem; min-width: 0; padding: .15rem .2rem; text-align: center; font-size: 1.2rem; font-weight: 800;
+  background: transparent; border: 1px solid transparent; border-radius: 8px; color: inherit; -moz-appearance: textfield;
+}
+.counter .n:hover { border-color: var(--line); }
+.counter .n:focus { border-color: var(--felt2); background: var(--bg2); outline: none; }
+.counter .n::-webkit-outer-spin-button, .counter .n::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .balance { padding: .7rem 1rem; border-radius: 12px; border: 1px solid var(--line); background: var(--bg2); }
 .balance.ok { border-color: var(--felt2); }
 .balance.bad { border-color: #8a3030; }

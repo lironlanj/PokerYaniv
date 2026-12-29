@@ -1,3 +1,4 @@
+// © 2026 לירון לנגר. כל הזכויות שמורות.
 // Where the shared data lives: one encrypted JSON file inside a GitHub repo.
 //   repo: "USERNAME/REPO"  (the same repo that hosts the site on GitHub Pages)
 // Leave repo empty to run in local DEMO mode (data kept in this browser only).

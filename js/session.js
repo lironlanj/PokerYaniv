@@ -1,7 +1,8 @@
+// © 2026 לירון לנגר. כל הזכויות שמורות.
 // Session page: live tracking (who came, buy-ins during the night, cash-out) + read-only view.
 import { store } from "./store.js";
 import { rowProfit, gameWinner, sortGames } from "./stats.js";
-import { $, $$, esc, money, plain, dateFmt, todayIso, playerName, avatar, act, toast } from "./util.js";
+import { $, $$, esc, money, plain, dec, dateFmt, todayIso, playerName, avatar, act, toast } from "./util.js";
 import { addPeopleDialog, whatsappLink } from "./contacts.js";
 
 const editing = new Set(); // closed games the admin re-opened for editing
@@ -72,8 +73,8 @@ export function renderSession(root, rerender, id) {
 
   /* ---------- seat rows */
   const counter = (pid, n) => canEdit
-    ? `<span class="counter"><button class="icon-btn" data-dec="${pid}" ${n ? "" : "disabled"}>−</button><span class="n">${n ?? 0}</span><button class="icon-btn plus" data-inc="${pid}">+</button></span>`
-    : `<span class="num">${n ?? "—"}</span>`;
+    ? `<span class="counter"><button class="icon-btn" data-dec="${pid}" ${n ? "" : "disabled"} title="−½ כניסה (₪${g.buyIn / 2})">−</button><input class="n" type="number" inputmode="decimal" min="0" step="0.5" data-bi="${pid}" value="${n ?? 0}" title="לחיצה לעריכה ידנית"><button class="icon-btn plus" data-inc="${pid}" title="+½ כניסה (₪${g.buyIn / 2})">+</button></span>`
+    : `<span class="num">${n == null ? "—" : dec(n)}</span>`;
   const cashCell = (pid, r) => canEdit
     ? `<input type="number" inputmode="numeric" step="10" data-cash="${pid}" value="${r.cashout ?? ""}" placeholder="סכום">`
     : money(r.cashout ?? null, { sign: false, color: false });
@@ -104,7 +105,7 @@ export function renderSession(root, rerender, id) {
       <div class="pills" style="margin-top:.7rem">${regulars.map((p) => `<button class="pill" data-add="${p.id}">+ ${esc(p.name)}</button>`).join("") || '<span class="muted small">כל הקבועים כבר בשולחן</span>'}</div>
       ${guests.length ? `<div class="muted small" style="margin:.7rem 0 .3rem">אורחים מהעבר</div>
       <div class="pills">${guests.map((p) => `<button class="pill" data-add="${p.id}">+ ${esc(p.name)}</button>`).join("")}</div>` : ""}
-      ${!cash ? `<label class="row small muted" style="margin-top:.7rem">כניסות אורחים ללא שם <input type="number" id="guest-buyins" value="${g.guestBuyins || 0}" style="width:5rem"></label>` : ""}
+      ${!cash ? `<label class="row small muted" style="margin-top:.7rem">כניסות אורחים ללא שם <input type="number" id="guest-buyins" min="0" step="0.5" value="${g.guestBuyins || 0}" style="width:5rem"></label>` : ""}
     </div>` : "";
 
   /* ---------- balance */
@@ -112,7 +113,7 @@ export function renderSession(root, rerender, id) {
   const balance = cash ? `
     <div class="balance ${t.missing ? "" : diff === 0 ? "ok" : "bad"}">
       <div class="spread">
-        <span>נכנס לקופה: <b>${money(t.in, { sign: false, color: false })}</b> <span class="muted small">(${t.buyins} כניסות × ₪${g.buyIn})</span></span>
+        <span>נכנס לקופה: <b>${money(t.in, { sign: false, color: false })}</b> <span class="muted small">(${dec(t.buyins)} כניסות × ₪${g.buyIn})</span></span>
         <span>יצא: <b>${money(t.out, { sign: false, color: false })}</b></span>
         <span>${t.missing ? `<span class="muted">חסר סכום יציאה ל-${t.missing}</span>` : diff === 0 ? '<span class="pos">✓ הקופה מאוזנת</span>' : `<span class="neg">הפרש ${money(diff)}</span>`}</span>
       </div>
@@ -171,6 +172,7 @@ export function renderSession(root, rerender, id) {
   if (!store.isAdmin) return;
 
   /* ---------- handlers */
+  const STEP = 0.5; // +/− move in half buy-ins (₪50 when the buy-in is ₪100)
   const seat = (pid) => { if (!g.results[pid]) g.results[pid] = cash ? { buyins: 1 } : { profit: 0 }; };
 
   $$("[data-add]", root).forEach((b) => b.addEventListener("click", () => { seat(b.dataset.add); save(g); }));
@@ -182,13 +184,24 @@ export function renderSession(root, rerender, id) {
     ids.forEach((pid) => { if (!fresh.results[pid]) fresh.results[pid] = cash ? { buyins: 1 } : { profit: 0 }; });
     save(fresh);
   });
-  $("#guest-buyins", root)?.addEventListener("change", (e) => { g.guestBuyins = Number(e.target.value) || 0; save(g); });
+  $("#guest-buyins", root)?.addEventListener("change", (e) => { g.guestBuyins = Math.max(0, Number(e.target.value) || 0); save(g); });
   $$("[data-inc]", root).forEach((b) => b.addEventListener("click", () => {
-    const r = g.results[b.dataset.inc]; r.buyins = (r.buyins || 0) + 1; save(g);
+    const r = g.results[b.dataset.inc]; r.buyins = (r.buyins || 0) + STEP; save(g);
   }));
   $$("[data-dec]", root).forEach((b) => b.addEventListener("click", () => {
-    const r = g.results[b.dataset.dec]; r.buyins = Math.max(0, (r.buyins || 0) - 1); save(g);
+    const r = g.results[b.dataset.dec]; r.buyins = Math.max(0, (r.buyins || 0) - STEP); save(g);
   }));
+  $$("[data-bi]", root).forEach((inp) => {
+    inp.addEventListener("focus", () => inp.select());
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") inp.blur(); });
+    inp.addEventListener("change", () => {
+      const r = g.results[inp.dataset.bi];
+      const v = Number(inp.value);
+      r.buyins = Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0;
+      if (r.cashout != null && r.cashout !== "") r.profit = rowProfit(r, g.buyIn);
+      save(g);
+    });
+  });
   $$("[data-cash]", root).forEach((inp) => inp.addEventListener("change", () => {
     const r = g.results[inp.dataset.cash];
     r.cashout = inp.value === "" ? null : Number(inp.value);

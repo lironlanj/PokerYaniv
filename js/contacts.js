@@ -1,3 +1,4 @@
+// © 2026 לירון לנגר. כל הזכויות שמורות.
 // Adding people from the phone: Contact Picker (Android Chrome), a shared contact
 // card (.vcf – from WhatsApp "share contact" or iPhone Contacts), or by hand.
 import { store, normPhone } from "./store.js";

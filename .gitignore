@@ -8,3 +8,9 @@ tools/.devdb/
 # local upload helper folders
 להעלאה לגיטהאב/
 עדכון */
+# keys and secrets
+*key*.txt
+*token*.txt
+*.pem
+*.key
+.env*
