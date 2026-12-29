@@ -1,0 +1,27 @@
+# Written by tools/publish.py - do not edit by hand.
+# Publishes one approved commit, whatever else is on the branch.
+name: deploy
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/deploy.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: pages
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 04fe9ae811f7249537e9adc557d90412d3a5c6fe
+      - run: mkdir _site && cp -r index.html manifest.webmanifest LICENSE css js icons _site/
+      - uses: actions/upload-pages-artifact@v3
+      - id: pages
+        uses: actions/deploy-pages@v4
