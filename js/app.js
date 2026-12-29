@@ -2,7 +2,7 @@
 // Boot, access screens and hash router.
 import { store, isDemo, MIN_PASSWORD } from "./store.js";
 import { syncDrive, drivePending } from "./excel.js";
-import { $, $$, esc, toast, destroyCharts, setupChartDefaults } from "./util.js";
+import { $, $$, esc, toast, dateFmt, destroyCharts, setupChartDefaults } from "./util.js";
 import { renderHome, renderSessions, renderPlayers, renderPlayer, renderStats } from "./views.js";
 import { renderSession, createSession } from "./session.js";
 import { renderAdmin } from "./admin.js";
@@ -28,6 +28,11 @@ function render() {
   if (hash === "#/session/new") {
     if (!store.isAdmin) { location.hash = "#/sessions"; return; }
     if (creating) return;
+    const open = store.state.games.filter((g) => g.status === "live").pop();
+    if (open && !confirm(`סשן #${open.num} מ-${dateFmt(open.date)} עדיין פתוח.\nאישור = לפתוח סשן נוסף. ביטול = לעבור לסשן הפתוח.`)) {
+      location.replace(`#/session/${open.id}`);
+      return;
+    }
     creating = true;
     createSession()
       .then((id) => location.replace(`#/session/${id}`))
