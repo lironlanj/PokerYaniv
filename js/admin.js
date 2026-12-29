@@ -3,6 +3,7 @@
 import { store, isDemo, normPhone, MIN_PASSWORD } from "./store.js";
 import { $, $$, esc, act, toast, todayIso, money, dateFmt, playerName } from "./util.js";
 import { addPeopleDialog, whatsappLink } from "./contacts.js";
+import { downloadExcel, syncDrive, drivePending, connectDrive, newDriveKey, driveScript } from "./excel.js";
 
 const appUrl = () => location.origin + location.pathname;
 
@@ -32,6 +33,35 @@ function codesDialog(made) {
     wrap.remove();
     document.dispatchEvent(new Event("modal-closed"));
   });
+}
+
+const DRIVE_KEY = "poker-drive-key"; // kept between copying the script and pasting its link
+
+/** Download the workbook, and the one sheet in Drive that is updated after every session. */
+function excelCard() {
+  const d = store.drive;
+  const link = d?.sheet ? `<a href="${esc(d.sheet)}" target="_blank" rel="noopener">${esc(d.name || "הקובץ בדרייב")}</a>` : esc(d?.name || "הקובץ בדרייב");
+  return `
+    <div class="card section stack" id="excel">
+      <h2 style="margin:0">אקסל</h2>
+      <p class="muted small" style="margin:0">אותו מבנה כמו הקובץ המקורי: גיליון Poker עם הסיכום והגרף, וגיליון DATA. נבנה מהנתונים שבאפליקציה.</p>
+      <div class="row"><button class="btn" id="xl-download">⬇ הורדת אקסל</button></div>
+      ${d ? `
+      <div class="muted small">מחובר: ${link}. מתעדכן במקום בסיום כל סשן.${drivePending() ? ' <b class="neg">העדכון האחרון מהמכשיר הזה לא הגיע.</b>' : ""}</div>
+      <div class="row"><button class="btn" id="xl-sync">עדכון עכשיו</button>
+        ${store.isOwner ? '<button class="btn ghost sm" id="xl-off">ניתוק</button>' : ""}</div>` : ""}
+      ${!d && !isDemo() && store.isOwner ? `
+      <details>
+        <summary>חיבור לקובץ קבוע בדרייב (פעם אחת, מהמחשב)</summary>
+        <ol class="small">
+          <li>בדרייב פותחים את האקסל ב-Google Sheets ויוצרים עותק: <b>קובץ ← יצירת עותק</b>. העותק הוא הקובץ שהאפליקציה תעדכן, והמקור נשאר כמו שהוא להשוואה.<br>אם זה קובץ xlsx, קודם <b>קובץ ← שמירה כ-Google Sheets</b>.</li>
+          <li>בעותק: <b>תוספים ← Apps Script</b>. מוחקים את מה שכתוב שם, מדביקים את הסקריפט ושומרים.<br><button class="btn sm" id="xl-script">העתקת הסקריפט</button></li>
+          <li><b>פריסה ← פריסה חדשה ← אפליקציית אינטרנט</b>. הפעלה בתור: <b>אני</b>. למי יש גישה: <b>כל אחד</b> (Anyone). מאשרים את ההרשאה לקובץ הזה.</li>
+          <li>מעתיקים את הקישור שמסתיים ב-<code dir="ltr">/exec</code> ומדביקים כאן:
+            <div class="row"><input type="text" inputmode="url" dir="ltr" id="xl-url" style="flex:1;min-width:12rem" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off"><button class="btn primary" id="xl-connect">חיבור ועדכון</button></div></li>
+        </ol>
+      </details>` : ""}
+    </div>`;
 }
 
 /** Turn a player into a manager. The GitHub key travels inside the code and is never shown. */
@@ -162,6 +192,8 @@ export function renderAdmin(root) {
       </div>
     </div>
 
+    ${excelCard()}
+
     <div class="grid g2 section">
       ${isDemo() ? `
       <div class="card stack">
@@ -261,10 +293,10 @@ export function renderAdmin(root) {
     if (!amount) return toast("הקלד סכום (למשל -200)", true);
     if (!date) return toast("בחר תאריך", true);
     if (!confirm(`להוסיף תיקון יתרה של ₪${amount} ל${playerName(pid)} בתאריך ${dateFmt(date)}?`)) return;
-    act(() => store.saveAdjustment({ id: "a" + Date.now().toString(36), pid, amount, date, note }), "התיקון נשמר");
+    act(() => store.saveAdjustment({ id: "a" + Date.now().toString(36), pid, amount, date, note }), "התיקון נשמר").then((ok) => ok && syncDrive());
   });
   $$("[data-adel]", root).forEach((b) => b.addEventListener("click", () => {
-    if (confirm("למחוק את תיקון היתרה?")) act(() => store.deleteAdjustment(b.dataset.adel), "נמחק");
+    if (confirm("למחוק את תיקון היתרה?")) act(() => store.deleteAdjustment(b.dataset.adel), "נמחק").then((ok) => ok && syncDrive());
   }));
 
   $("#buyin", root).addEventListener("change", (e) =>
@@ -292,10 +324,48 @@ export function renderAdmin(root) {
     try {
       const seed = JSON.parse(await file.text());
       if (!Array.isArray(seed.games) || !Array.isArray(seed.players)) throw new Error("קובץ לא תקין");
+      if (seed.supplement) {
+        const ids = {};
+        for (const p of seed.players) {
+          const twin = players.find((x) => x.id !== p.id && x.name.trim() === p.name);
+          if (twin && !players.some((x) => x.id === p.id)
+            && confirm(`כבר יש ${twin.type === "guest" ? "אורח" : "שחקן"} בשם ${p.name}. זה אותו אדם? אישור = לצרף את ההיסטוריה אליו, ביטול = שחקן נפרד.`)) ids[p.id] = twin.id;
+        }
+        if (!confirm(`להוסיף היסטוריה של ${seed.players.map((p) => p.name).join(", ")} ל-${seed.games.length} סשנים? שום נתון קיים לא ישתנה.`)) return;
+        let res;
+        if (await act(async () => { res = await store.supplement(seed, ids); })) {
+          toast(`נוספו ${res.added} רשומות${res.missing ? ` · ${res.missing} סשנים לא נמצאו` : ""}`, !!res.missing);
+          syncDrive();
+        }
+        return;
+      }
       if (!confirm(`לייבא ${seed.games.length} סשנים ו-${seed.players.length} שחקנים? (רשומות עם אותו מזהה יוחלפו)`)) return;
-      await act(() => store.importSeed(seed), "הייבוא הושלם");
+      if (await act(() => store.importSeed(seed), "הייבוא הושלם")) syncDrive();
     } catch (err) { toast("שגיאה: " + err.message, true); }
-    e.target.value = "";
+    finally { e.target.value = ""; }
+  });
+  $("#xl-download", root).addEventListener("click", () => act(downloadExcel));
+  $("#xl-sync", root)?.addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    const res = await syncDrive();
+    toast(res.ok ? "האקסל בדרייב עודכן" : "שגיאה: " + res.error, !res.ok);
+    renderAdmin(root);
+  });
+  $("#xl-off", root)?.addEventListener("click", () => {
+    if (confirm("לנתק את הקובץ בדרייב? הוא יישאר שם, אבל לא יתעדכן יותר.")) act(() => store.saveDrive(null), "נותק");
+  });
+  $("#xl-script", root)?.addEventListener("click", () => {
+    const key = localStorage.getItem(DRIVE_KEY) || newDriveKey();
+    localStorage.setItem(DRIVE_KEY, key);
+    navigator.clipboard.writeText(driveScript(key)).then(() => toast("הסקריפט הועתק"), () => toast("ההעתקה נכשלה", true));
+  });
+  $("#xl-connect", root)?.addEventListener("click", async (e) => {
+    const key = localStorage.getItem(DRIVE_KEY), url = $("#xl-url", root).value.trim();
+    if (!key) return toast("קודם מעתיקים את הסקריפט מכאן", true);
+    if (!confirm("הנתונים בקובץ המחובר יוחלפו בנתוני האפליקציה. זה העותק, ולא המקור?")) return;
+    e.target.disabled = true;
+    if (await act(() => connectDrive(url, key), "הקובץ חובר ועודכן")) localStorage.removeItem(DRIVE_KEY);
+    else e.target.disabled = false;
   });
   $("#backup", root).addEventListener("click", () => {
     const a = document.createElement("a");

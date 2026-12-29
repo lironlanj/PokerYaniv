@@ -103,6 +103,30 @@ class Base {
     this.state.settings = { ...this.state.settings, ...s.settings };
     return this.commit();
   }
+  /**
+   * Add players of the past to sessions that are already here (tools/excel_to_seed.py --past).
+   * Never replaces a result, a player or a setting. ids: { file id → id of an existing player }.
+   */
+  async supplement(file, ids = {}) {
+    checkSeed(file);
+    let added = 0, missing = 0;
+    for (const { id, name } of file.players) {
+      const pid = ids[id] || id;
+      if (!this.state.players.some((p) => p.id === pid)) this.state.players.push({ id: pid, name, type: "regular", active: false });
+      else if (pid !== id) this.state.players.find((p) => p.id === pid).excel = id; // which column is theirs
+    }
+    for (const g of file.games) {
+      const mine = this.state.games.find((x) => x.id === g.id);
+      if (!mine) { missing++; continue; }
+      mine.results ||= {};
+      for (const [id, r] of Object.entries(g.results)) {
+        const pid = ids[id] || id;
+        if (!mine.results[pid]) { mine.results[pid] = { ...r }; added++; }
+      }
+    }
+    await this.commit();
+    return { added, missing };
+  }
   exportDb() { return structuredClone(this.state); }
 }
 
@@ -128,6 +152,7 @@ class LocalStore extends Base {
 }
 
 /* ---------------------------------------------------------------- github */
+export const BOOK_KEY = "poker-contacts"; // contacts for name completion, on this device only
 const PASS_KEY = "poker-group-password";
 const TOKEN_KEY = "poker-admin-token";
 const ME_KEY = "poker-me";            // which player uses this device (group password only)
@@ -200,6 +225,7 @@ class GitHubStore extends Base {
       this.slotToken = slot.tok ? bytesText(await openSealed(session, slot.tok)) : null;
       this.state = migrate(data);
       this.state.players.forEach((p) => { if (phones?.[p.id]) p.phone = phones[p.id]; });
+      this.drive = phones?.$drive || null;
       this.role = this.state.users.find((u) => u.slot === session.id)?.role;
       if (this.slotToken) {
         localStorage.removeItem(TOKEN_KEY); // the code replaces a key that was pasted here before
@@ -287,7 +313,7 @@ class GitHubStore extends Base {
     this.emit();
   }
   adminLogout() { localStorage.removeItem(TOKEN_KEY); location.reload(); }
-  forgetPassword() { [PASS_KEY, TOKEN_KEY, ME_KEY].forEach((k) => localStorage.removeItem(k)); location.reload(); }
+  forgetPassword() { [PASS_KEY, TOKEN_KEY, ME_KEY, BOOK_KEY].forEach((k) => localStorage.removeItem(k)); location.reload(); }
 
   /** First-time setup: create the encrypted file. */
   async setup(token, password, seed) {
@@ -437,9 +463,18 @@ class GitHubStore extends Base {
     this.batch = null;
     return this.writeNow().then(b.res, (e) => { b.rej(e); throw e; });
   }
+  /** The connection to the sheet in Drive: { url, key, sheet, name }. Only managers can read it. */
+  checkBox() {
+    if (!this.slots || !this.adk) throw new Error("צריך קודם ליצור קוד אישי אחד לפחות, ולהיכנס עם קוד בעלים");
+  }
+  saveDrive(cfg) {
+    this.checkBox();
+    this.drive = cfg;
+    return this.commit();
+  }
   /** Phone numbers go into the private box; what viewers can open never contains them. */
   async encryptAll() {
-    const phones = {};
+    const phones = this.drive ? { $drive: this.drive } : {};
     const players = this.state.players.map(({ phone, ...p }) => { if (phone) phones[p.id] = phone; return p; });
     const box = this.adk ? await sealBox(this.adk, phones) : this.box;
     const text = await encryptV2({ ...this.state, players }, this.slots, this.dek, box);

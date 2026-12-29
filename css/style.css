@@ -171,6 +171,10 @@ tfoot td { font-weight: 700; background: var(--bg2); }
 .player-card:hover { border-color: var(--felt2); }
 .player-card .name { font-size: 1.15rem; font-weight: 800; }
 .player-card .big { font-size: 1.5rem; font-weight: 800; margin: .3rem 0; }
+/* players who no longer play */
+.past { opacity: .55; }
+.past .past { opacity: 1; }
+.past:hover { opacity: .85; }
 .avatar {
   width: 42px; height: 42px; border-radius: 50%; display: inline-grid; place-items: center;
   font-weight: 800; color: #0d1411; flex: none;

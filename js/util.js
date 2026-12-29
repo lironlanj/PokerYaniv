@@ -42,15 +42,17 @@ export function toast(msg, err = false) {
   toastTimer = setTimeout(() => (t.hidden = true), 2600);
 }
 
-/** Run an async store action and report errors as a toast. */
+/** Run an async store action and report errors as a toast. → true when it worked. */
 export async function act(fn, okMsg) {
-  try { await fn(); if (okMsg) toast(okMsg); }
-  catch (e) { console.error(e); toast("שגיאה: " + (e.code || e.message), true); }
+  try { await fn(); if (okMsg) toast(okMsg); return true; }
+  catch (e) { console.error(e); toast("שגיאה: " + (e.code || e.message), true); return false; }
 }
 
 // ---------- players
 const PALETTE = ["#4cc38a", "#e7b74a", "#5aa9ff", "#ff7a7a", "#b98cff", "#ff9f43", "#36d1c4", "#f368e0", "#c8d65b", "#a0a0ff", "#ff6fa5", "#7bd389"];
+export const isPast = (id) => store.state.players.find((p) => p.id === id)?.active === false;
 export function playerColor(id) {
+  if (isPast(id)) return "#7c8782"; // no longer playing
   const ids = store.state.players.map((p) => p.id);
   const i = ids.indexOf(id);
   return PALETTE[(i < 0 ? 0 : i) % PALETTE.length];
@@ -58,7 +60,7 @@ export function playerColor(id) {
 export const playerName = (id) => store.state.players.find((p) => p.id === id)?.name || id;
 export const avatar = (p, size = 42) =>
   `<span class="avatar" style="background:${playerColor(p.id)};width:${size}px;height:${size}px">${esc(p.name.slice(0, 1))}</span>`;
-export const playerLink = (id) => `<a href="#/player/${esc(id)}"><b>${esc(playerName(id))}</b></a>`;
+export const playerLink = (id) => `<a href="#/player/${esc(id)}"${isPast(id) ? ' class="past" title="לא פעיל"' : ""}><b>${esc(playerName(id))}</b></a>`;
 
 export function formDots(arr) {
   return `<span class="form-dots">${arr.map((v) => `<i class="${v > 0 ? "w" : v < 0 ? "l" : "e"}" title="${v}"></i>`).join("")}</span>`;

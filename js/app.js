@@ -1,6 +1,7 @@
 // © 2026 לירון לנגר. כל הזכויות שמורות.
 // Boot, access screens and hash router.
 import { store, isDemo, MIN_PASSWORD } from "./store.js";
+import { syncDrive, drivePending } from "./excel.js";
 import { $, $$, esc, toast, destroyCharts, setupChartDefaults } from "./util.js";
 import { renderHome, renderSessions, renderPlayers, renderPlayer, renderStats } from "./views.js";
 import { renderSession, createSession } from "./session.js";
@@ -195,6 +196,7 @@ function start() {
   window.addEventListener("hashchange", render);
   render();
   if (store.loginNote) toast(store.loginNote, true);
+  if (drivePending()) syncDrive(); // e.g. the network dropped when the last session was closed
 }
 
 async function boot() {

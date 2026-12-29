@@ -1,4 +1,5 @@
-"""Local test server: serves the site and fakes the two GitHub API calls the app uses.
+"""Local test server: serves the site and fakes the two GitHub API calls the app uses,
+and the sheet in Drive (http://127.0.0.1:8080/api/drive – the last update is kept in drive.json).
 
     python tools/dev_server.py            then open http://127.0.0.1:8080/?dev
     Admin token for local testing: dev
@@ -57,6 +58,17 @@ class Handler(SimpleHTTPRequestHandler):
         if path.startswith("/api/"):
             return self._json(404, {"message": "Not Found"})
         return super().do_GET()
+
+    def do_POST(self):
+        if self.path != "/api/drive":
+            return self._json(404, {"message": "Not Found"})
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        DB.mkdir(exist_ok=True)
+        f = DB / "drive.json"
+        if f.exists() and json.loads(f.read_text("utf-8"))["key"] != body["key"]:
+            return self._json(200, {"ok": False, "error": "bad key"})
+        f.write_text(json.dumps(body, ensure_ascii=False), "utf-8")
+        return self._json(200, {"ok": True, "name": "Poker (test)", "url": "https://docs.google.com/spreadsheets/d/test/edit"})
 
     def do_PUT(self):
         if not self.path.split("?")[0].startswith(REPO + "/contents/"):

@@ -7,7 +7,7 @@ import {
 } from "./stats.js";
 import {
   $, $$, esc, money, plain, dec, pct, dateFmt, avatar, playerColor, playerName, playerLink,
-  formDots, periodPills, filterByPeriod, filterAdjByPeriod, getPeriod, setPeriod, sortableTable, bindSortable,
+  isPast, formDots, periodPills, filterByPeriod, filterAdjByPeriod, getPeriod, setPeriod, sortableTable, bindSortable,
   chart, moneyTick,
 } from "./util.js";
 
@@ -136,7 +136,7 @@ export function renderHome(root, rerender) {
         { key: "up", label: "% סשנים ברווח", value: (r) => r.s.upRate, html: (r) => pct(r.s.upRate) },
         { key: "last10", label: "10 אחרונים", value: (r) => r.s.last10, html: (r) => money(r.s.last10) },
         { key: "form", label: "פורמה", html: (r) => formDots(r.s.form), sortable: false },
-      ], lb, { defaultSort: { key: "total", dir: -1 }, rowAttrs: (r) => `class="link" data-go="#/player/${r.p.id}"` })}
+      ], lb, { defaultSort: { key: "total", dir: -1 }, rowAttrs: (r) => `class="link${isPast(r.p.id) ? " past" : ""}" data-go="#/player/${r.p.id}"` })}
     </div>
 
     ${guestRows.length ? `
@@ -171,10 +171,9 @@ export function renderHome(root, rerender) {
 }
 
 function sessionCard(g) {
-  const rows = Object.entries(g.results || {})
-    .map(([pid, r]) => ({ pid, p: rowProfit(r, g.buyIn || 50) }))
-    .sort((a, b) => b.p - a.p);
-  const show = [...rows.slice(0, 2), ...(rows.length > 3 ? [rows[rows.length - 1]] : rows.slice(2, 3))];
+  const rows = Object.entries(g.results || {}).map(([pid, r]) => ({ pid, p: rowProfit(r, g.buyIn || 50) }));
+  const scored = rows.filter((r) => r.p != null).sort((a, b) => b.p - a.p); // some old rows have entries but no result
+  const show = [...scored.slice(0, 2), ...(scored.length > 3 ? [scored[scored.length - 1]] : scored.slice(2, 3))];
   return `<a class="card session-card" href="#/session/${g.id}">
     <div class="top"><span class="date">${dateFmt(g.date)}</span><span class="muted small">#${g.num} · ${rows.length} שחקנים</span></div>
     <div class="small" style="margin-top:.2rem">${winnerLabel(g)}</div>
@@ -224,7 +223,7 @@ export function renderPlayers(root, rerender) {
     <div class="spread"><h1>שחקנים</h1><div class="row">${guestToggle()}${periodPills()}</div></div>
     <div class="grid g3 section">
       ${cards.map(({ p, s }) => `
-        <a class="card player-card" href="#/player/${p.id}">
+        <a class="card player-card${p.active === false ? " past" : ""}" href="#/player/${p.id}">
           <div class="row">${avatar(p)}<div><div class="name">${esc(p.name)}</div>
             <div class="muted small">${s.n} סשנים${p.active === false ? " · לא פעיל" : ""}</div></div></div>
           <div class="big">${money(s.total)}</div>
@@ -400,7 +399,7 @@ export function renderStats(root, rerender) {
         { key: "bi", label: "כניסות/סשן", value: (r) => r.s.avgBuyins, html: (r) => dec(r.s.avgBuyins) },
         { key: "roi", label: "ROI", title: "רווח חלקי סכום הכניסות (רק בסשנים עם נתון כניסות)", value: (r) => r.s.roi, html: (r) => (r.s.roi == null ? "—" : `<span class="${r.s.roi >= 0 ? "pos" : "neg"}">${pct(r.s.roi)}</span>`) },
         { key: "dd", label: "נפילה מקס׳", value: (r) => r.s.maxDD, html: (r) => money(-r.s.maxDD) },
-      ], lb, { defaultSort: { key: "total", dir: -1 } })}
+      ], lb, { defaultSort: { key: "total", dir: -1 }, rowAttrs: (r) => (isPast(r.p.id) ? 'class="past"' : "") })}
     </div>
 
     <div class="section">

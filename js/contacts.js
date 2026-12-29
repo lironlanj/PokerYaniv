@@ -1,14 +1,16 @@
 // © 2026 לירון לנגר. כל הזכויות שמורות.
 // Adding people from the phone: Contact Picker (Android Chrome), a shared contact
 // card (.vcf – from WhatsApp "share contact" or iPhone Contacts), or by hand.
-import { store, normPhone } from "./store.js";
+import { store, normPhone, BOOK_KEY } from "./store.js";
 import { $, $$, esc, toast } from "./util.js";
 
 export const contactPickerSupported = () => "contacts" in navigator && "ContactsManager" in window;
 
 /** Parse one or more vCards → [{name, phone}] */
 export function parseVcf(text) {
-  const unfolded = text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, "");
+  // Android exports Hebrew names as quoted-printable, broken over lines that end with "="
+  let unfolded = text.replace(/\r\n/g, "\n").replace(/\n[ \t]/g, ""), before;
+  do { before = unfolded; unfolded = unfolded.replace(/^([^:\n]*QUOTED-PRINTABLE[^\n]*)=\n/gim, "$1"); } while (unfolded !== before);
   const qp = (s) => {
     const bytes = [];
     s.replace(/=\n/g, "").replace(/=([0-9A-F]{2})|([^=])/gi, (_, hex, ch) => {
@@ -28,13 +30,38 @@ export function parseVcf(text) {
     const lines = card.split("\n");
     const fn = lines.find((l) => /^FN[;:]/i.test(l));
     const n = lines.find((l) => /^N[;:]/i.test(l));
-    const tel = lines.find((l) => /^(item\d+\.)?TEL[;:]/i.test(l));
+    const tels = lines.filter((l) => /^(item\d+\.)?TEL[;:]/i.test(l));
+    const tel = tels.find((l) => /CELL|MOBILE|IPHONE/i.test(l.split(":")[0])) || tels[0];
     let name = fn ? val(fn) : "";
     if (!name && n) name = val(n).split(";").slice(0, 2).reverse().join(" ").trim();
     const phone = tel ? normPhone(val(tel)) : "";
     if (name || phone) out.push({ name: name || phone, phone });
   }
   return out;
+}
+
+/* The phone's contacts for name completion. A web page may not read the address book, so the
+   manager loads an exported file once. It stays on this device and is never uploaded. */
+const book = () => { try { return JSON.parse(localStorage.getItem(BOOK_KEY)) || []; } catch { return []; } };
+function saveBook(cs) {
+  const seen = new Set();
+  const list = cs.filter((c) => c.name && !seen.has(c.name + c.phone) && seen.add(c.name + c.phone));
+  if (list.length) localStorage.setItem(BOOK_KEY, JSON.stringify(list));
+  return list.length;
+}
+
+/** Up to 6 people whose name has a word starting with the typed text (then: containing it). */
+export function suggest(text) {
+  const q = text.trim().toLowerCase();
+  if (!q) return [];
+  const known = store.state.players.map((p) => ({ name: p.name, phone: p.phone || "", type: p.type || "regular" }));
+  const rank = ({ name }) => {
+    const n = name.toLowerCase();
+    return n.startsWith(q) ? 0 : n.split(/\s+/).some((w) => w.startsWith(q)) ? 1 : n.includes(q) ? 2 : 3;
+  };
+  return [...known, ...book().filter((c) => !matchPlayer(c))]
+    .map((c) => ({ c, r: rank(c) })).filter((x) => x.r < 3)
+    .sort((a, b) => a.r - b.r).slice(0, 6).map((x) => x.c); // stable: players before contacts
 }
 
 /** Find an existing player for a contact (same phone, else same name). */
@@ -84,9 +111,16 @@ export function addPeopleDialog({ title = "הוספת שחקנים", defaultType
               ? "אפשר לבחור כמה אנשי קשר בבת אחת."
               : "באייפון: אנשי קשר ← איש קשר ← שיתוף ← שמירה בקבצים, ואז לבחור כאן את הקובץ. בווטסאפ: שיתוף איש קשר שולח קובץ כזה."}</p>
             <div class="row">
-              <input type="text" placeholder="שם" data-mname style="flex:1;min-width:8rem">
+              <input type="text" placeholder="שם" data-mname autocomplete="off" style="flex:1;min-width:8rem">
               <input type="tel" placeholder="טלפון (לא חובה)" dir="ltr" data-mphone style="flex:1;min-width:8rem">
               <button class="btn" data-manual>הוספה</button>
+            </div>
+            <div class="pills" data-suggest></div>
+            <div class="row small muted">
+              ${book().length ? `השלמה מתוך ${book().length} אנשי קשר, שמורים רק במכשיר הזה.` : "כדי שיושלמו גם שמות מאנשי הקשר, טוענים פעם אחת קובץ אנשי קשר."}
+              <label class="btn sm">${book().length ? "עדכון" : "טעינת אנשי קשר"}
+                <input type="file" accept=".vcf,text/vcard,text/x-vcard" hidden data-book></label>
+              ${book().length ? `<button class="btn sm ghost" data-bookdel>מחיקה</button>` : ""}
             </div>
           </div>
           ${list.length ? `
@@ -122,6 +156,24 @@ export function addPeopleDialog({ title = "הוספת שחקנים", defaultType
         for (const f of e.target.files) found.push(...parseVcf(await f.text()));
         if (!found.length) toast("לא נמצא איש קשר בקובץ", true);
         push(found);
+      });
+      $("[data-book]", wrap).addEventListener("change", async (e) => {
+        try {
+          const n = saveBook(parseVcf(await e.target.files[0].text()));
+          toast(n ? `נטענו ${n} אנשי קשר` : "לא נמצאו אנשי קשר בקובץ", !n);
+        } catch { toast("לא ניתן לטעון את הקובץ", true); }
+        draw();
+      });
+      $("[data-bookdel]", wrap)?.addEventListener("click", () => { localStorage.removeItem(BOOK_KEY); draw(); });
+      $("[data-mname]", wrap).addEventListener("input", (e) => {
+        const found = suggest(e.target.value), box = $("[data-suggest]", wrap);
+        box.innerHTML = found.map((c, i) => `<button type="button" class="pill" data-s="${i}">+ ${esc(c.name)}${
+          c.type ? ` <span class="tag">${c.type === "guest" ? "אורח" : "קבוע"}</span>` : c.phone ? ` <span class="num">${esc(c.phone)}</span>` : ""}</button>`).join("");
+        $$("[data-s]", box).forEach((b) => b.addEventListener("click", () => {
+          const { name, phone } = found[+b.dataset.s];
+          push([{ name, phone }]);
+          $("[data-mname]", wrap).focus();
+        }));
       });
       const manual = () => {
         const name = $("[data-mname]", wrap).value.trim();

@@ -4,6 +4,7 @@ import { store } from "./store.js";
 import { rowProfit, gameWinner, sortGames } from "./stats.js";
 import { $, $$, esc, money, plain, dec, dateFmt, todayIso, playerName, avatar, act, toast } from "./util.js";
 import { addPeopleDialog, whatsappLink } from "./contacts.js";
+import { syncDrive } from "./excel.js";
 
 const editing = new Set(); // closed games the admin re-opened for editing
 
@@ -26,6 +27,11 @@ export async function createSession() {
 }
 
 const save = (g, msg) => act(() => store.saveGame(g), msg);
+/** Closed sessions also go to the sheet in Drive, once they are safely saved here. */
+async function updateSheet() {
+  const res = await syncDrive();
+  if (res) toast(res.ok ? "האקסל בדרייב עודכן" : `הסשן נשמר, אבל האקסל בדרייב לא עודכן: ${res.error}`, !res.ok);
+}
 const player = (id) => store.state.players.find((p) => p.id === id) || { id, name: id, type: "guest" };
 
 function totals(g) {
@@ -244,12 +250,12 @@ export function renderSession(root, rerender, id) {
     g.status = "closed";
     return true;
   };
-  $("#close", root)?.addEventListener("click", () => { if (finalize()) save(g, "הסשן נסגר ונשמר"); });
+  $("#close", root)?.addEventListener("click", () => { if (finalize()) save(g, "הסשן נסגר ונשמר").then((ok) => ok && updateSheet()); });
   $("#edit", root)?.addEventListener("click", () => { editing.add(g.id); rerender(); });
-  $("#done", root)?.addEventListener("click", () => { if (finalize()) { editing.delete(g.id); save(g, "נשמר"); } });
+  $("#done", root)?.addEventListener("click", () => { if (finalize()) { editing.delete(g.id); save(g, "נשמר").then((ok) => ok && updateSheet()); } });
   $("#delete", root)?.addEventListener("click", () => {
     if (!confirm(`למחוק לצמיתות את סשן #${g.num} (${dateFmt(g.date)})? אין דרך לשחזר.`)) return;
-    store.deleteGame(g.id).catch((e) => toast("שגיאה: " + e.message, true));
+    store.deleteGame(g.id).then(() => g.status === "closed" && updateSheet(), (e) => toast("שגיאה: " + e.message, true));
     toast("הסשן נמחק");
     location.hash = "#/sessions";
   });
